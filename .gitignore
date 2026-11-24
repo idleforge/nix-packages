@@ -2,6 +2,8 @@
 
 target/
 
-# Beads runtime state (Fleet-owned, local only)
-.beads/
+!/.beads/
+/.beads/*
+!/.beads/config.yaml
+!/.beads/metadata.json
 .beads.gate.lock

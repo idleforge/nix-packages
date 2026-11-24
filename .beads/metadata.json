@@ -1,0 +1,9 @@
+{
+  "backend": "dolt",
+  "database": "dolt",
+  "dolt_database": "beads_idleforge_nix_packages",
+  "dolt_mode": "server",
+  "dolt_server_host": "100.127.11.127",
+  "dolt_server_user": "beads_client",
+  "project_id": "bda665ed-670f-42c0-a3b2-3cbfa94275c9"
+}
