@@ -31,7 +31,8 @@
     ],
     "semantic_owner": "nix-packages",
     "surfaces": [
-      "nix-packages"
+        "nix-packages",
+        "repository-quality"
     ],
     "variants": [
       {

@@ -1,0 +1,231 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://idleforge.dev/schemas/repository-dependency-inventory/v1.json",
+  "title": "IdleForge repository dependency inventory",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "contract",
+    "repository",
+    "current",
+    "declaredDependencies",
+    "classifications",
+    "proposed",
+    "exclusions",
+    "unresolved"
+  ],
+  "properties": {
+    "contract": { "const": "idleforge.repository-dependency-inventory/v1" },
+    "repository": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1 }
+      }
+    },
+    "current": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "manifests",
+        "locks",
+        "commands",
+        "platformConstraints",
+        "canonicalSurfaces",
+        "dependencies"
+      ],
+      "properties": {
+        "manifests": { "$ref": "#/$defs/pathList" },
+        "locks": { "$ref": "#/$defs/pathList" },
+        "commands": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["source", "executables"],
+            "properties": {
+              "source": { "$ref": "#/$defs/path" },
+              "executables": {
+                "type": "array",
+                "minItems": 1,
+                "uniqueItems": true,
+                "items": { "type": "string", "minLength": 1 }
+              }
+            }
+          }
+        },
+        "platformConstraints": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "canonicalSurfaces": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "flake",
+            "flakeLock",
+            "direnv",
+            "repositoryDevelopment",
+            "validation",
+            "markdownProse",
+            "repositoryAuth"
+          ],
+          "properties": {
+            "flake": { "type": "boolean" },
+            "flakeLock": { "type": "boolean" },
+            "direnv": { "type": "boolean" },
+            "repositoryDevelopment": { "type": "boolean" },
+            "validation": { "type": "boolean" },
+            "markdownProse": { "type": "boolean" },
+            "repositoryAuth": { "type": "boolean" }
+          }
+        },
+        "dependencies": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/dependency" }
+        }
+      }
+    },
+    "declaredDependencies": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/dependency" }
+    },
+    "classifications": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/classification" }
+    },
+    "proposed": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "profiles",
+        "devShellDependencies",
+        "nativeProjectDependencies",
+        "testDependencies",
+        "buildReleaseDependencies",
+        "machineCapabilities",
+        "externalServices",
+        "secrets",
+        "removals"
+      ],
+      "properties": {
+        "profiles": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "enum": ["repository-neutral", "python", "typescript-node", "rust", "go", "android", "documentation"]
+          }
+        },
+        "devShellDependencies": { "$ref": "#/$defs/idList" },
+        "nativeProjectDependencies": { "$ref": "#/$defs/idList" },
+        "testDependencies": { "$ref": "#/$defs/idList" },
+        "buildReleaseDependencies": { "$ref": "#/$defs/idList" },
+        "machineCapabilities": { "$ref": "#/$defs/idList" },
+        "externalServices": { "$ref": "#/$defs/idList" },
+        "secrets": { "$ref": "#/$defs/idList" },
+        "removals": { "$ref": "#/$defs/idList" }
+      }
+    },
+    "exclusions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "disposition", "rationale"],
+        "properties": {
+          "id": { "$ref": "#/$defs/id" },
+          "disposition": { "enum": ["stale", "duplicate", "invalid", "exempt"] },
+          "rationale": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "unresolved": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "reason"],
+        "properties": {
+          "id": { "$ref": "#/$defs/id" },
+          "reason": { "type": "string", "minLength": 1 }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9]+(?:[._-][a-z0-9]+)*$"
+    },
+    "idList": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "$ref": "#/$defs/id" }
+    },
+    "path": {
+      "type": "string",
+      "minLength": 1,
+      "not": { "pattern": "^/" }
+    },
+    "pathList": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "$ref": "#/$defs/path" }
+    },
+    "owner": {
+      "enum": [
+        "devshell",
+        "native-project",
+        "test-only",
+        "build-release-only",
+        "fleet-machine",
+        "external",
+        "secret",
+        "none"
+      ]
+    },
+    "dependency": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "kind", "suggestedOwner", "evidence"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "name": { "type": "string", "minLength": 1 },
+        "kind": { "type": "string", "minLength": 1 },
+        "suggestedOwner": { "$ref": "#/$defs/owner" },
+        "evidence": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "classification": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "disposition", "owner", "rationale"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "disposition": {
+          "enum": [
+            "required",
+            "conditional",
+            "stale",
+            "duplicate",
+            "invalid",
+            "machine-capability",
+            "external-service",
+            "secret",
+            "exempt"
+          ]
+        },
+        "owner": { "$ref": "#/$defs/owner" },
+        "rationale": { "type": "string", "minLength": 1 }
+      }
+    }
+  }
+}
