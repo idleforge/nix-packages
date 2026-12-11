@@ -3,7 +3,7 @@
   "profiles": [
     "repository-neutral"
   ],
-  "systems": ["x86_64-linux"],
+  "systems": ["x86_64-linux", "aarch64-linux"],
   "validation": {
     "command": "./scripts/validate",
     "flakeCheck": "validation"
