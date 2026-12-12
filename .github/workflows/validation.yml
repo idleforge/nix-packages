@@ -133,6 +133,8 @@ jobs:
             nix path-info --json --json-format 1 "$root" | jq -e --arg root "$root" '
               .[$root].signatures | any(startswith("idleforge-packages.cachix.org-1:"))'
           done
-          "$(jq -er '."repository-quality"' <<< "$ROOTS")/bin/repository-environment" --help
+          quality=$(jq -er '."repository-quality"' <<< "$ROOTS")
+          test "$(ls -A "$quality/bin")" = markdown-prose
+          "$quality/bin/markdown-prose" --help
           "$(jq -er '.devspace' <<< "$ROOTS")/bin/devspace" --version
           "$(jq -er '."lan-mouse"' <<< "$ROOTS")/bin/lan-mouse" --version

@@ -42,9 +42,8 @@ qualityChecks
         export HOME="$TMPDIR/home"
         mkdir -p "$HOME"
         test -f ${repositoryQuality}/share/licenses/repository-quality/LICENSE
+        test "$(ls -A ${repositoryQuality}/bin)" = markdown-prose
         markdown-prose check --root ${source}
-        repository-structure --help >/dev/null
-        repository-environment --help >/dev/null
         touch "$out"
       '';
   validation =
