@@ -4,8 +4,7 @@ on:
   pull_request:
   push:
     branches:
-      - main
-
+      - '**'
 
 permissions:
   contents: read
@@ -74,7 +73,7 @@ jobs:
           nix flake check
           root=$(nix build --no-link --print-out-paths .#repository-quality)
           nix eval --json .#repository-quality.meta.license.free | jq -e '. == true'
-          nix path-info --json --closure-size "$root"
+          nix path-info --json --json-format 1 --closure-size "$root"
           nix eval --raw .#repository-quality.drvPath
           printf '\nroot=%s\n' "$root" >> "$GITHUB_OUTPUT"
       - name: Prepare pinned Cachix client
@@ -102,6 +101,7 @@ jobs:
       - uses: DeterminateSystems/nix-installer-action@21a544727d0c62386e78b4befe52d19ad12692e3 # v17
         with:
           extra-conf: |
+            extra-substituters = https://idleforge-packages.cachix.org
             extra-trusted-public-keys = idleforge-packages.cachix.org-1:doswcR/U23/Wku7tn6OBIdcpRJZRfgWnwaeudndzksc=
       - name: Verify anonymous signed substitution
         env:
@@ -110,6 +110,8 @@ jobs:
           set -euo pipefail
           test -n "$ROOT"
           test ! -e "$ROOT"
-          nix copy --from https://idleforge-packages.cachix.org "$ROOT"
+          nix-store --realise --option max-jobs 0 "$ROOT"
           nix store verify --sigs-needed 1 --recursive "$ROOT"
+          nix path-info --json --json-format 1 "$ROOT" | jq -e --arg root "$ROOT" '
+            .[$root].signatures | any(startswith("idleforge-packages.cachix.org-1:"))'
           "$ROOT/bin/repository-environment" --help
