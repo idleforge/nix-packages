@@ -16,5 +16,100 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
       - uses: DeterminateSystems/nix-installer-action@21a544727d0c62386e78b4befe52d19ad12692e3 # v17
+        with:
+          extra-conf: |
+            extra-substituters = https://idleforge-packages.cachix.org
+            extra-trusted-public-keys = idleforge-packages.cachix.org-1:doswcR/U23/Wku7tn6OBIdcpRJZRfgWnwaeudndzksc=
       - run: nix flake check
+
+  publication-policy:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: validation
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Verify publication protections
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          repo="repos/$GITHUB_REPOSITORY"
+          gh api "$repo/environments/cachix-publish" | jq -e '
+            .can_admins_bypass == false and
+            .deployment_branch_policy.custom_branch_policies == true and
+            .deployment_branch_policy.protected_branches == false'
+          gh api "$repo/environments/cachix-publish/deployment-branch-policies" | jq -e '
+            [.branch_policies[] | {name, type}] == [{name: "main", type: "branch"}]'
+          gh api "$repo/rules/branches/main" | jq -e '
+            any(.[]; .type == "required_status_checks" and
+              any(.parameters.required_status_checks[]; .context == "validation"))'
+
+  publish:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [validation, publication-policy]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: cachix-publish
+    outputs:
+      root: ${{ steps.build.outputs.root }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: DeterminateSystems/nix-installer-action@21a544727d0c62386e78b4befe52d19ad12692e3 # v17
+        with:
+          extra-conf: |
+            extra-substituters = https://idleforge-packages.cachix.org
+            extra-trusted-public-keys = idleforge-packages.cachix.org-1:doswcR/U23/Wku7tn6OBIdcpRJZRfgWnwaeudndzksc=
+      - name: Build tested runtime root
+        id: build
+        run: |
+          set -euo pipefail
+          nix flake check
+          root=$(nix build --no-link --print-out-paths .#repository-quality)
+          nix eval --json .#repository-quality.meta.license.free | jq -e '. == true'
+          nix path-info --json --closure-size "$root"
+          nix eval --raw .#repository-quality.drvPath
+          printf '\nroot=%s\n' "$root" >> "$GITHUB_OUTPUT"
+      - name: Prepare pinned Cachix client
+        id: client
+        run: |
+          set -euo pipefail
+          client=$(nix build --inputs-from . --no-link --print-out-paths nixpkgs#cachix)
+          printf 'path=%s/bin/cachix\n' "$client" >> "$GITHUB_OUTPUT"
+      - name: Publish runtime closure
+        env:
+          CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
+          CACHIX: ${{ steps.client.outputs.path }}
+          ROOT: ${{ steps.build.outputs.root }}
+        run: |
+          set -euo pipefail
+          test -n "$CACHIX_AUTH_TOKEN"
+          "$CACHIX" push idleforge-packages "$ROOT"
+
+  substitution:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: DeterminateSystems/nix-installer-action@21a544727d0c62386e78b4befe52d19ad12692e3 # v17
+        with:
+          extra-conf: |
+            extra-trusted-public-keys = idleforge-packages.cachix.org-1:doswcR/U23/Wku7tn6OBIdcpRJZRfgWnwaeudndzksc=
+      - name: Verify anonymous signed substitution
+        env:
+          ROOT: ${{ needs.publish.outputs.root }}
+        run: |
+          set -euo pipefail
+          test -n "$ROOT"
+          test ! -e "$ROOT"
+          nix copy --from https://idleforge-packages.cachix.org "$ROOT"
+          nix store verify --sigs-needed 1 --recursive "$ROOT"
+          "$ROOT/bin/repository-environment" --help
