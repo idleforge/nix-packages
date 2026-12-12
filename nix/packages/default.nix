@@ -1,4 +1,4 @@
-{ pkgs, ... }:
+{ pkgs, lib, ... }:
 
 let
   repository-quality = pkgs.callPackage ./repository-quality { };
@@ -19,4 +19,7 @@ in
   inherit repository-quality;
   "nix-packages" = collection;
   default = collection;
+}
+// lib.optionalAttrs (pkgs.stdenv.hostPlatform.system == "x86_64-linux") {
+  devspace = pkgs.callPackage ./devspace.nix { };
 }

@@ -1,0 +1,64 @@
+diff --git a/dist/process-sessions.js b/dist/process-sessions.js
+index 7ea6f5f..1f1fd63 100644
+--- a/dist/process-sessions.js
++++ b/dist/process-sessions.js
+@@ -27,8 +27,10 @@ function terminalSize(value, fallback) {
+     return value;
+ }
+ function processEnvironment(input) {
++    const environment = Object.fromEntries(Object.entries(process.env).filter((entry) => entry[1] !== undefined));
++    delete environment.AGENT_RUNTIME_SESSION_ID;
+     return {
+-        ...Object.fromEntries(Object.entries(process.env).filter((entry) => entry[1] !== undefined)),
++        ...environment,
+         NO_COLOR: "1",
+         TERM: "dumb",
+         PAGER: "cat",
+@@ -40,6 +43,7 @@ function processEnvironment(input) {
+         LC_ALL: process.env.LC_ALL ?? "C.UTF-8",
+         ...(input?.workspaceId ? { DEVSPACE_WORKSPACE_ID: input.workspaceId } : {}),
+         ...(input?.workspaceRoot ? { DEVSPACE_WORKSPACE_ROOT: input.workspaceRoot } : {}),
++        ...(input?.agentRuntimeSessionId ? { AGENT_RUNTIME_SESSION_ID: input.agentRuntimeSessionId } : {}),
+     };
+ }
+ function codePointLength(value) {
+@@ -203,6 +207,7 @@ export class ProcessSessionManager {
+             env: processEnvironment({
+                 workspaceId: input.workspaceId,
+                 workspaceRoot: input.workspaceRoot,
++                agentRuntimeSessionId: input.agentRuntimeSessionId,
+             }),
+             stdio: "pipe",
+             windowsHide: true,
+@@ -234,6 +239,7 @@ export class ProcessSessionManager {
+                 env: processEnvironment({
+                     workspaceId: input.workspaceId,
+                     workspaceRoot: input.workspaceRoot,
++                    agentRuntimeSessionId: input.agentRuntimeSessionId,
+                 }),
+                 name: "xterm-256color",
+                 cols: session.columns,
+diff --git a/dist/server.js b/dist/server.js
+index 75bfae1..a32eb9b 100644
+--- a/dist/server.js
++++ b/dist/server.js
+@@ -395,9 +395,10 @@ function registerCodexProcessTools(server, config, workspaces, processSessions) {
+         ...toolWidgetDescriptorMeta(config, "shell"),
+         annotations: SHELL_TOOL_ANNOTATIONS,
+-    }, async ({ workspaceId, cmd, tty, columns, rows, workingDirectory, yieldTimeMs, maxOutputTokens }) => {
++    }, async ({ workspaceId, cmd, tty, columns, rows, workingDirectory, yieldTimeMs, maxOutputTokens }, { _meta }) => {
+         const startedAt = performance.now();
+         const workspace = workspaces.getWorkspace(workspaceId);
+         const cwd = workspaces.resolveWorkingDirectory(workspace, workingDirectory);
++        const agentRuntimeSessionId = openAiConversationScopeId(_meta);
+         const snapshot = await processSessions.start({
+             workspaceId,
+             command: cmd,
+@@ -411,6 +413,7 @@ function registerCodexProcessTools(server, config, workspaces, processSessions) {
+             rows,
+             yieldTimeMs,
+             maxOutputTokens,
++            agentRuntimeSessionId,
+         });
+         logToolCall(config, {
+             tool: "exec_command",

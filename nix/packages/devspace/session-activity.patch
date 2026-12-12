@@ -1,0 +1,125 @@
+--- a/dist/server.js
++++ b/dist/server.js
+@@ -1,4 +1,5 @@
+ import { randomUUID } from "node:crypto";
++import { ActivityRegistry, activityContext, serveActivity } from "./activity.mjs";
+ import { readFileSync } from "node:fs";
+ import { access, realpath } from "node:fs/promises";
+ import { fileURLToPath } from "node:url";
+@@ -186,6 +187,7 @@
+     const { command, ...safeFields } = fields;
+     logEvent(config.logging, fields.success ? "info" : "warn", "tool_call", {
+         ...safeFields,
++        ...activityContext(),
+         commandPreview: config.logging.shellCommands && command ? commandPreview(command) : undefined,
+     });
+ }
+@@ -500,6 +502,7 @@
+     }, {
+         instructions: serverInstructions(config),
+     });
++    processSessions.activity?.observeTools(server);
+     registerAppResource(server, "DevSpace Diff Card", WORKSPACE_APP_URI, {
+         description: "Interactive card for viewing DevSpace file diffs.",
+         _meta: {
+@@ -1322,7 +1325,15 @@
+     const workspaceStore = createWorkspaceStore(config.stateDir);
+     const workspaces = new WorkspaceRegistry(config, workspaceStore);
+     const reviewCheckpoints = createReviewCheckpointManager();
+-    const processSessions = new ProcessSessionManager();
++    const activity = new ActivityRegistry({
++        emit: (event, fields) => {
++            if (config.logging.toolCalls) logEvent(config.logging, "info", event, fields);
++        },
++    });
++    const processSessions = new ProcessSessionManager({ activity });
++    const activityServer = serveActivity(config.stateDir, activity).catch(() => {
++        logEvent(config.logging, "warn", "activity_unavailable");
++    });
+     const localAgentProviders = buildLocalAgentProviderStatuses(config.subagents, getLocalAgentProviderAvailabilitySnapshot());
+     const resolveLocalAgentProviders = () => buildLocalAgentProviderStatuses(config.subagents, getLocalAgentProviderAvailabilitySnapshot());
+     const logSessionCloseResults = (reason, results) => {
+@@ -1487,6 +1498,7 @@
+                 const results = await transports.closeAll();
+                 logSessionCloseResults("server_shutdown", results);
+                 processSessions.shutdown();
++                await (await activityServer)?.close();
+                 oauthProvider.close();
+                 workspaceStore.close?.();
+             })();
+--- a/dist/process-sessions.js
++++ b/dist/process-sessions.js
+@@ -133,10 +133,12 @@
+ }
+ export class ProcessSessionManager {
+     sessions = new Map();
++    activity;
+     maxBufferCharacters;
+     completedSessionTtlMs;
+     nextSessionId = 1;
+     constructor(options = {}) {
++        this.activity = options.activity;
+         this.maxBufferCharacters = options.maxBufferCharacters ?? DEFAULT_BUFFER_CHARACTERS;
+         this.completedSessionTtlMs = options.completedSessionTtlMs ?? COMPLETED_SESSION_TTL_MS;
+     }
+@@ -144,12 +146,14 @@
+         const session = this.createSession(input);
+         this.sessions.set(session.id, session);
+         try {
++            this.activity?.processStarted(session);
+             if (input.tty && process.platform !== "win32")
+                 await this.startPty(session, input);
+             else
+                 this.startPipe(session, input);
+         }
+         catch (error) {
++            this.activity?.processExited(session, undefined, "spawn_failure");
+             this.sessions.delete(session.id);
+             throw error;
+         }
+@@ -227,6 +231,7 @@
+         return {
+             id: this.nextSessionId++,
+             workspaceId: input.workspaceId,
++            agentRuntimeSessionId: input.agentRuntimeSessionId,
+             startedAt: Date.now(),
+             columns: terminalSize(input.columns, DEFAULT_COLUMNS),
+             rows: terminalSize(input.rows, DEFAULT_ROWS),
+@@ -301,6 +306,7 @@
+         if (!session.running)
+             return;
+         session.running = false;
++        this.activity?.processExited(session, exitCode, signal);
+         session.exitCode = exitCode;
+         session.signal = signal;
+         session.resolveExit();
+@@ -308,6 +314,7 @@
+         session.cleanupTimer.unref();
+     }
+     append(session, output) {
++        if (output) this.activity?.processOutput(session);
+         session.buffer.append(output);
+     }
+     consume(session, maxOutputTokens) {
+--- a/dist/config.js
++++ b/dist/config.js
+@@ -142,6 +142,10 @@
+ }
+ function defaultAgentDir() {
+     return join(homedir(), ".codex");
++}
++// Resolve diagnostic placement without requiring OAuth credentials.
++export function resolveStateDir(env = process.env, config = {}) {
++    return resolve(expandHomePath(env.DEVSPACE_STATE_DIR ?? config.stateDir ?? defaultStateDir()));
+ }
+ export function loadConfig(env = process.env) {
+     const files = loadDevspaceFiles(env);
+@@ -165,7 +169,7 @@
+         publicBaseUrl,
+         toolMode: parseToolMode(env),
+         widgets: parseWidgetMode(env.DEVSPACE_WIDGETS),
+-        stateDir: resolve(expandHomePath(env.DEVSPACE_STATE_DIR ?? files.config.stateDir ?? defaultStateDir())),
++        stateDir: resolveStateDir(env, files.config),
+         worktreeRoot: resolve(expandHomePath(env.DEVSPACE_WORKTREE_ROOT ?? files.config.worktreeRoot ?? defaultWorktreeRoot())),
+         artifactsEnabled: env.DEVSPACE_ARTIFACTS === undefined
+             ? files.config.artifactsEnabled === true

@@ -99,11 +99,14 @@
           pkgs = nixpkgs.legacyPackages.${system};
           development = developmentTools system;
         in
-        import ./nix/checks {
+        (import ./nix/checks {
           inherit pkgs;
           repositoryQuality = self.packages.${system}.repository-quality;
           dependencyClosure = development.closure;
           source = self;
+        })
+        // lib.optionalAttrs (self.packages.${system} ? devspace) {
+          devspace = self.packages.${system}.devspace.tests.runtime;
         }
       );
     };

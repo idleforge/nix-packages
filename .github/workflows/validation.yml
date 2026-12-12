@@ -56,7 +56,7 @@ jobs:
     timeout-minutes: 30
     environment: cachix-publish
     outputs:
-      root: ${{ steps.build.outputs.root }}
+      roots: ${{ steps.build.outputs.roots }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -66,16 +66,22 @@ jobs:
           extra-conf: |
             extra-substituters = https://idleforge-packages.cachix.org
             extra-trusted-public-keys = idleforge-packages.cachix.org-1:doswcR/U23/Wku7tn6OBIdcpRJZRfgWnwaeudndzksc=
-      - name: Build tested runtime root
+      - name: Build tested runtime roots
         id: build
         run: |
           set -euo pipefail
           nix flake check
-          root=$(nix build --no-link --print-out-paths .#repository-quality)
-          nix eval --json .#repository-quality.meta.license.free | jq -e '. == true'
-          nix path-info --json --json-format 1 --closure-size "$root"
-          nix eval --raw .#repository-quality.drvPath
-          printf '\nroot=%s\n' "$root" >> "$GITHUB_OUTPUT"
+          roots='{}'
+          for package in repository-quality devspace; do
+            nix eval --json ".#$package.meta.license.free" | jq -e '. == true'
+            root=$(nix build --no-link --print-out-paths ".#$package")
+            test "$root" = "$(nix eval --raw ".#$package.outPath")"
+            nix path-info --json --json-format 1 --closure-size "$root"
+            nix eval --raw ".#$package.drvPath"
+            printf '\n'
+            roots=$(jq -c --arg name "$package" --arg root "$root" '. + {($name): $root}' <<< "$roots")
+          done
+          printf 'roots=%s\n' "$roots" >> "$GITHUB_OUTPUT"
       - name: Prepare pinned Cachix client
         id: client
         run: |
@@ -86,11 +92,13 @@ jobs:
         env:
           CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
           CACHIX: ${{ steps.client.outputs.path }}
-          ROOT: ${{ steps.build.outputs.root }}
+          ROOTS: ${{ steps.build.outputs.roots }}
         run: |
           set -euo pipefail
           test -n "$CACHIX_AUTH_TOKEN"
-          "$CACHIX" push idleforge-packages "$ROOT"
+          mapfile -t roots < <(jq -er '.[]' <<< "$ROOTS")
+          test "${#roots[@]}" -gt 0
+          "$CACHIX" push idleforge-packages "${roots[@]}"
 
   substitution:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -105,13 +113,19 @@ jobs:
             extra-trusted-public-keys = idleforge-packages.cachix.org-1:doswcR/U23/Wku7tn6OBIdcpRJZRfgWnwaeudndzksc=
       - name: Verify anonymous signed substitution
         env:
-          ROOT: ${{ needs.publish.outputs.root }}
+          ROOTS: ${{ needs.publish.outputs.roots }}
         run: |
           set -euo pipefail
-          test -n "$ROOT"
-          test ! -e "$ROOT"
-          nix-store --realise --option max-jobs 0 "$ROOT"
-          nix store verify --sigs-needed 1 --recursive "$ROOT"
-          nix path-info --json --json-format 1 "$ROOT" | jq -e --arg root "$ROOT" '
-            .[$root].signatures | any(startswith("idleforge-packages.cachix.org-1:"))'
-          "$ROOT/bin/repository-environment" --help
+          mapfile -t roots < <(jq -er '.[]' <<< "$ROOTS")
+          test "${#roots[@]}" -gt 0
+          for root in "${roots[@]}"; do
+            test ! -e "$root"
+          done
+          nix-store --realise --option max-jobs 0 "${roots[@]}"
+          nix store verify --sigs-needed 1 --recursive "${roots[@]}"
+          for root in "${roots[@]}"; do
+            nix path-info --json --json-format 1 "$root" | jq -e --arg root "$root" '
+              .[$root].signatures | any(startswith("idleforge-packages.cachix.org-1:"))'
+          done
+          "$(jq -er '."repository-quality"' <<< "$ROOTS")/bin/repository-environment" --help
+          "$(jq -er '.devspace' <<< "$ROOTS")/bin/devspace" --version
