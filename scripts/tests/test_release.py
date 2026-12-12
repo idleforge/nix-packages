@@ -109,7 +109,8 @@ class QualificationTests(unittest.TestCase):
         self.assertEqual(release.Plan.decode(json.dumps(asdict(plan))), plan)
         self.assertEqual(self.build.call_args_list, [
             call(["nix", "flake", "check", "--no-update-lock-file"], cwd=self.root, check=True),
-            call(["nix", "build", "--no-link", "--no-update-lock-file", ".#nix-packages"],
+            call(["nix", "build", "--no-link", "--no-update-lock-file",
+                  ".#repository-quality", ".#devspace", ".#lan-mouse"],
                  cwd=self.root, check=True),
             call(["nix", "shell", "--inputs-from", ".", "nixpkgs#python3", "--command",
                   "python3", "nix/packages/lan-mouse/check.py", "/nix/store/example-lan-mouse/bin/lan-mouse"],

@@ -153,16 +153,19 @@ def clean_head(root: Path) -> str:
 
 def graph(root: Path) -> dict:
     result = json.loads(command("nix", "eval", "--json", "--no-update-lock-file",
-                                ".#lib.releaseProducts", cwd=root))
+                                ".#packages", "--apply",
+                                'builtins.mapAttrs (_: packages: builtins.mapAttrs '
+                                '(_: package: package.drvPath) '
+                                '(builtins.removeAttrs packages ["default"]))',
+                                cwd=root))
     if not isinstance(result, dict) or not result:
         raise ReleaseError("Empty or invalid product graph")
     for products in result.values():
         if not isinstance(products, dict) or not products:
             raise ReleaseError("Empty or invalid system product graph")
         for product in products.values():
-            if (not isinstance(product, dict) or set(product) != {"unit", "variant", "derivation"}
-                    or not all(isinstance(value, str) and value for value in product.values())
-                    or not re.fullmatch(r"/nix/store/[a-z0-9]{32}-[^/]+\.drv", product["derivation"])):
+            if (not isinstance(product, str)
+                    or not re.fullmatch(r"/nix/store/[a-z0-9]{32}-[^/]+\.drv", product)):
                 raise ReleaseError("Invalid product identity")
     return result
 
@@ -203,7 +206,8 @@ def qualify(root: Path, github: GitHub, bootstrap: str) -> Plan | None:
 
     plan = Plan(head, next_tag(baseline), baseline)
     subprocess.run(["nix", "flake", "check", "--no-update-lock-file"], cwd=root, check=True)
-    subprocess.run(["nix", "build", "--no-link", "--no-update-lock-file", ".#nix-packages"],
+    subprocess.run(["nix", "build", "--no-link", "--no-update-lock-file",
+                    ".#repository-quality", ".#devspace", ".#lan-mouse"],
                    cwd=root, check=True)
     lan_mouse = command("nix", "build", "--no-link", "--no-update-lock-file",
                         "--print-out-paths", ".#lan-mouse", cwd=root)

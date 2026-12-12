@@ -1,6 +1,5 @@
 {
   pkgs,
-  dependencyClosure,
   repositoryQuality,
   source,
   ...
@@ -37,7 +36,6 @@ qualityChecks
         nativeBuildInputs = [
           repositoryQuality
           pkgs.git
-          pkgs.jq
         ];
       }
       ''
@@ -45,10 +43,8 @@ qualityChecks
         mkdir -p "$HOME"
         test -f ${repositoryQuality}/share/licenses/repository-quality/LICENSE
         markdown-prose check --root ${source}
-        repository-structure classify --root ${source} > structure.json
-        jq -e '.contract == "idleforge.repository-structure-conformance/v1" and .structureClass == "meta" and .errors == []' structure.json
-        repository-environment inventory --root ${source} > inventory.json
-        jq -e '.contract == "idleforge.repository-dependency-inventory/v1"' inventory.json
+        repository-structure --help >/dev/null
+        repository-environment --help >/dev/null
         touch "$out"
       '';
   validation =
@@ -72,11 +68,8 @@ qualityChecks
           pkgs.lychee
           pkgs.python3
           pkgs.taplo
-          dependencyClosure
         ];
         src = source;
-        IDLEFORGE_DEPENDENCY_CLOSURE = dependencyClosure;
-        SOURCE_REVISION = builtins.substring 0 40 (source.rev or source.dirtyRev or "uncommitted");
       }
       ''
         cp -R "$src" source

@@ -2,8 +2,6 @@ version = 1
 generated_prefixes = [
   ".agents/skills/",
   ".claude/skills/",
-  ".idleforge/providers/",
-  "docs/managed-policy/",
 ]
 generated_paths = [
   ".beads/PRIME.md",

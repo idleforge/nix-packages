@@ -1,18 +1,11 @@
-import json
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from scripts.release import graph
 
 
 ROOT = Path(__file__).resolve().parents[2]
-
-
-def graph(root):
-    return json.loads(subprocess.check_output(
-        ["nix", "eval", "--json", "--no-update-lock-file", f"path:{root}#lib.releaseProducts"],
-        text=True,
-    ))
 
 
 class ProductBoundaryTests(unittest.TestCase):
@@ -26,10 +19,10 @@ class ProductBoundaryTests(unittest.TestCase):
             products = graph(root)
             self.assertEqual(set(products), {"x86_64-linux", "aarch64-linux"})
             self.assertEqual(set(products["x86_64-linux"]), {
-                "nix-packages", "repository-quality", "devspace", "lan-mouse",
+                "repository-quality", "devspace", "lan-mouse",
             })
             self.assertEqual(set(products["aarch64-linux"]), {
-                "nix-packages", "repository-quality",
+                "repository-quality",
             })
 
             def edit(path, transform):
@@ -53,7 +46,7 @@ class ProductBoundaryTests(unittest.TestCase):
 
             for name, transform, affected in (
                 ("nix/packages/repository-quality/markdown_prose.py", lambda text: text + "\n",
-                 {"nix-packages", "repository-quality"}),
+                 {"repository-quality"}),
                 ("nix/packages/devspace.nix", lambda text: text.replace("1.1.1", "1.1.2"),
                  {"devspace"}),
                 ("nix/packages/lan-mouse/evdev-emulation.patch", lambda text: text + "\n",
