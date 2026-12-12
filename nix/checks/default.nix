@@ -1,7 +1,7 @@
 {
   pkgs,
   dependencyClosure,
-
+  repositoryQuality,
   source,
   ...
 }:
@@ -30,6 +30,27 @@ let
 in
 qualityChecks
 // {
+  repository-quality =
+    assert repositoryQuality.meta.license.free;
+    pkgs.runCommand "repository-quality-check"
+      {
+        nativeBuildInputs = [
+          repositoryQuality
+          pkgs.git
+          pkgs.jq
+        ];
+      }
+      ''
+        export HOME="$TMPDIR/home"
+        mkdir -p "$HOME"
+        test -f ${repositoryQuality}/share/licenses/repository-quality/LICENSE
+        markdown-prose check --root ${source}
+        repository-structure classify --root ${source} > structure.json
+        jq -e '.contract == "idleforge.repository-structure-conformance/v1" and .structureClass == "meta" and .errors == []' structure.json
+        repository-environment inventory --root ${source} > inventory.json
+        jq -e '.contract == "idleforge.repository-dependency-inventory/v1"' inventory.json
+        touch "$out"
+      '';
   validation =
     pkgs.runCommand "nix-packages-validation"
       {

@@ -65,7 +65,10 @@
       packages = forAllSystems (
         system:
         let
-          pkgs = nixpkgs.legacyPackages.${system};
+          pkgs = import nixpkgs {
+            inherit system;
+            config.allowUnfree = false;
+          };
 
         in
         import ./nix/packages {
@@ -98,6 +101,7 @@
         in
         import ./nix/checks {
           inherit pkgs;
+          repositoryQuality = self.packages.${system}.repository-quality;
           dependencyClosure = development.closure;
           source = self;
         }
