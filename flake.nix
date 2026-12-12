@@ -73,6 +73,11 @@
         }
       );
 
+      lib.releaseProducts = import ./nix/packages/graph.nix {
+        inherit lib;
+        inherit (self) packages;
+      };
+
       devShells = forAllSystems (
         system:
         let

@@ -60,7 +60,7 @@
 
 
 
-    "outputs": ["nix-packages", "default"]
+    "outputs": ["nix-packages", "repository-quality", "devspace", "lan-mouse", "default"]
 
   },
   "releases": {

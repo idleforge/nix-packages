@@ -38,13 +38,35 @@
     ],
     "variants": [
       {
-        "flake_output": "default",
+        "flake_output": "nix-packages",
         "kind": "nix",
-        "name": "x86_64-linux-nix",
+        "name": "collection",
         "origin": "first-party",
         "systems": [
-          "x86_64-linux"
+          "x86_64-linux",
+          "aarch64-linux"
         ]
+      },
+      {
+        "flake_output": "repository-quality",
+        "kind": "nix",
+        "name": "repository-quality",
+        "origin": "first-party",
+        "systems": ["x86_64-linux", "aarch64-linux"]
+      },
+      {
+        "flake_output": "devspace",
+        "kind": "nix",
+        "name": "devspace",
+        "origin": "first-party",
+        "systems": ["x86_64-linux"]
+      },
+      {
+        "flake_output": "lan-mouse",
+        "kind": "nix",
+        "name": "lan-mouse",
+        "origin": "first-party",
+        "systems": ["x86_64-linux"]
       }
     ]
   }

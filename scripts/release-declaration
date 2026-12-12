@@ -25,6 +25,7 @@ bash ./scripts/validate >/dev/null
 
 variants='[]'
 first_digest=''
+system="$(nix eval --impure --raw --expr builtins.currentSystem)"
 while IFS= read -r variant; do
   kind="$(jq -r '.kind' <<<"$variant")"
   name="$(jq -r '.name' <<<"$variant")"
@@ -34,6 +35,9 @@ while IFS= read -r variant; do
 
   case "$kind" in
     nix)
+      if ! jq -e --arg system "$system" '.systems | index($system) != null' <<<"$variant" >/dev/null; then
+        continue
+      fi
       flake_output="$(jq -r '.flake_output' <<<"$variant")"
       mapfile -t store_paths < <(
         nix build ".#${flake_output}" --no-link --print-out-paths --no-update-lock-file
@@ -49,7 +53,7 @@ while IFS= read -r variant; do
       closure_digest="sha256:$(
         nix path-info --recursive "$store_path" | LC_ALL=C sort | sha256sum | cut -d' ' -f1
       )"
-      systems="$(jq -c '.systems' <<<"$variant")"
+      systems="$(jq -cn --arg system "$system" '[$system]')"
       resolved="$(jq -n \
         --arg name "$name" \
         --arg kind "$kind" \
