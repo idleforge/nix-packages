@@ -1,127 +1,116 @@
 {
   autoPatchelfHook,
   bash,
-  buildNpmPackage,
+  fetchFromGitHub,
+  fetchPnpmDeps,
   fetchurl,
   git,
   lib,
   makeWrapper,
   ncurses,
-  node-gyp,
   nodejs_24,
-  python3,
+  nodejs-slim_24,
+  pnpm_11,
+  pnpmConfigHook,
   runCommand,
   stdenv,
 }:
 
 let
-  version = "1.0.8";
-  buildNpmPackageForDevSpace = buildNpmPackage.override { nodejs = nodejs_24; };
-  sourceHash = "sha256-WVePcYVcFggmaC+gQJyohSh/7nn1SbVxKNiWI0j/ZIg=";
-  packageLockHash = "sha256-Ouk+7hSIJFUZ/GheFttsgsBy0kheZvxYJrVPZZaygcA=";
-  upstreamPackageLock = fetchurl {
-    url = "https://raw.githubusercontent.com/Waishnav/devspace/v${version}/package-lock.json";
-    hash = packageLockHash;
-  };
-  packageLock =
-    runCommand "devspace-${version}-package-lock.json" { nativeBuildInputs = [ python3 ]; }
-      ''
-        ${python3}/bin/python - ${upstreamPackageLock} "$out" <<'PY'
-        import json
-        import sys
-
-        source, destination = sys.argv[1:]
-        lock = json.load(open(source))
-        # Upstream's v1.0.8 lock omits integrity for these three published nested packages.
-        integrities = {
-            "node_modules/@earendil-works/pi-coding-agent/node_modules/@earendil-works/pi-agent-core": "sha512-3qw0/GeRQBU/nlGjDe5Yb7ePKTmoxefx2YxyKMFAviFUMXpFexBG/hS7mBtwFahFvzrrTPPoRT6sFIDjwoDWPQ==",
-            "node_modules/@earendil-works/pi-coding-agent/node_modules/@earendil-works/pi-ai": "sha512-jPZLMeGL5kkMSEAwAklfXTMHqZvfhsJtCCpKGIr5Duk7mc0n4skjB1dugk7y0z3z8ZHIUCmPAWHdyDqgUz5vdA==",
-            "node_modules/@earendil-works/pi-coding-agent/node_modules/@earendil-works/pi-tui": "sha512-2BJI6qwRQfnM0Q7seL1+SbacU/jRRjBnN7Hu3n9BjAn7/s5FaBNnvdD1qBQYRsFTHfjqMaDsjYqanPyqwXj99w==",
-        }
-        for path, integrity in integrities.items():
-            lock["packages"][path]["integrity"] = integrity
-        with open(destination, "w") as output:
-            json.dump(lock, output, indent=2)
-            output.write("\n")
-        PY
-      '';
-  check = import ./devspace/check.nix { inherit bash nodejs_24 version; };
-  package = buildNpmPackageForDevSpace {
+  pnpm = pnpm_11.override { nodejs-slim = nodejs-slim_24; };
+  configurePnpm = offline: ''
+    printf '\nignoredOptionalDependencies:\n  - "@anthropic-ai/claude-agent-sdk-*"\n' >> pnpm-workspace.yaml
+    pnpm install ${lib.optionalString offline "--offline"} --lockfile-only --no-frozen-lockfile --ignore-scripts
+  '';
+  package = stdenv.mkDerivation (finalAttrs: {
     pname = "devspace";
-    inherit version;
+    version = "1.1.1";
 
-    src = fetchurl {
-      url = "https://registry.npmjs.org/@waishnav/devspace/-/devspace-${version}.tgz";
-      hash = sourceHash;
+    src = fetchFromGitHub {
+      owner = "Waishnav";
+      repo = "devspace";
+      tag = "v${finalAttrs.version}";
+      hash = "sha256-aKsUaYuPiaH3r0CxPnBzDqeQ9MB37mO4qEmObX79qO4=";
     };
-    sourceRoot = "package";
-    npmDepsHash = "sha256-YyjrMYUVpBrMc4mt27aebvxAfmhHWieFWMoxnT4P2uo=";
-    dontNpmBuild = true;
-    makeCacheWritable = true;
-    npmInstallFlags = [ "--omit=dev" ];
-    patches = [
-      ./devspace/openai-session-env.patch
-      ./devspace/session-activity.patch
-    ];
 
-    postPatch = ''
-      cp ${packageLock} package-lock.json
-      cp ${./devspace/activity.mjs} dist/activity.mjs
-      cp ${./devspace/activity-cli.mjs} dist/activity-cli.mjs
-      cp ${./devspace/activity.test.mjs} dist/activity.test.mjs
-    '';
+    pnpmDeps = fetchPnpmDeps {
+      inherit (finalAttrs)
+        pname
+        version
+        src
+        pnpmInstallFlags
+        ;
+      inherit pnpm;
+      prePnpmInstall = configurePnpm false;
+      fetcherVersion = 5;
+      hash = "sha256-2tMOB3sTeZCc5A4W3b7H9LW6EVBEMc4IyRA/fym2fg8=";
+    };
+
+    pnpmInstallFlags = [ "--prod" ];
+    prePnpmInstall = configurePnpm true;
 
     nativeBuildInputs = [
       autoPatchelfHook
       makeWrapper
-      node-gyp
       nodejs_24
-      python3
+      pnpm
+      pnpmConfigHook
     ];
     buildInputs = [
       ncurses
       stdenv.cc.cc.lib
     ];
-    npm_config_nodedir = nodejs_24;
     autoPatchelfIgnoreMissingDeps = [ "libc.musl-x86_64.so.1" ];
 
-    postInstall = ''
-      makeWrapper ${nodejs_24}/bin/node "$out/bin/devspace-activity" \
-        --add-flags "$out/lib/node_modules/@waishnav/devspace/dist/activity-cli.mjs"
-      wrapProgram "$out/bin/devspace" \
-        --prefix PATH : ${lib.makeBinPath [ bash ]} \
-        --suffix PATH : ${lib.makeBinPath [ git ]}
+    dontBuild = true;
+    installPhase = ''
+      runHook preInstall
+      package="$out/lib/node_modules/@waishnav/devspace"
+      mkdir -p "$package"
+      tar -xzf ${finalAttrs.passthru.releaseTarball} --strip-components=1 -C "$package"
+      mv node_modules "$package/"
+      node --input-type=module - "$package" <<'NODE'
+      import assert from "node:assert/strict";
+      import { readFileSync } from "node:fs";
+      const read = path => JSON.parse(readFileSync(path, "utf8"));
+      const source = read("package.json");
+      const release = read(process.argv[2] + "/package.json");
+      assert.equal(release.version, "${finalAttrs.version}");
+      for (const field of ["dependencies", "optionalDependencies", "packageManager", "engines"]) {
+        assert.deepEqual(release[field], source[field], field);
+      }
+      NODE
+      for executable in devspace devspace-agentd; do
+        makeWrapper ${nodejs_24}/bin/node "$out/bin/$executable" \
+          --add-flags "$package/bin/$executable.js" \
+          --prefix PATH : ${lib.makeBinPath [ bash ]} \
+          --suffix PATH : ${lib.makeBinPath [ git ]}
+      done
+      runHook postInstall
     '';
 
-    doInstallCheck = true;
-    installCheckPhase = ''
-      runHook preInstallCheck
-      package="$out"
-      ${check}
-      runHook postInstallCheck
-    '';
-
-    passthru.tests.runtime =
-      runCommand "devspace-runtime-check"
-        {
-          nativeBuildInputs = [
-            bash
-            git
-            nodejs_24
-          ];
-        }
-        ''
-          package=${package}
-          ${check}
-          touch "$out"
-        '';
-
-    passthru.fleetProvenance = {
-      source = "npm";
-      package = "@waishnav/devspace";
-      inherit version sourceHash packageLockHash;
-      revision = "npm:${version}";
-      npmIntegrity = "sha512-uyEgFUmt8UcxRy7xnH2rddYdEm6lLIPMKgS2JHwRP7qVnWFtC7j1l4//EOfEVhO4NqGMckWxixNkCWAHPvgZqg==";
+    passthru = {
+      releaseTarball = fetchurl {
+        url = "https://registry.npmjs.org/@waishnav/devspace/-/devspace-${finalAttrs.version}.tgz";
+        hash = "sha256-DmddqNe+prv6NENPUwrt8AugtO+LsuVmvYSvHSCVg5w=";
+      };
+      tests.runtime =
+        runCommand "devspace-runtime-check"
+          {
+            nativeBuildInputs = [
+              bash
+              git
+              nodejs_24
+            ];
+          }
+          ''
+            package=${package}
+            ${import ./devspace/check.nix {
+              inherit bash nodejs_24;
+              inherit (finalAttrs) version;
+            }}
+            touch "$out"
+          '';
     };
 
     meta = {
@@ -131,6 +120,6 @@ let
       mainProgram = "devspace";
       platforms = [ "x86_64-linux" ];
     };
-  };
+  });
 in
 package
