@@ -58,6 +58,7 @@
               jq
               lychee
               nix
+              nix-update
               nixfmt-rs
               python3
               shellcheck
