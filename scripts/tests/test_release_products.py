@@ -47,7 +47,7 @@ class ProductBoundaryTests(unittest.TestCase):
                 "scripts/validate",
                 "nix/packages/devspace/check.mjs",
                 "nix/packages/lan-mouse/check.py",
-                ".idleforge/README.md",
+                "README.md",
             ):
                 self.assertEqual(edit(name, lambda text: text + "\n"), products, name)
 

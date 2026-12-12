@@ -8,7 +8,6 @@ generated_prefixes = [
 generated_paths = [
   ".beads/PRIME.md",
   ".beads/README.md",
-  ".idleforge/README.md",
 ]
 generated_globs = []
 managed_markers = ["<!-- managed:", "managed-by: idleforge/"]
