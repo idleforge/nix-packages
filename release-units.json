@@ -33,7 +33,8 @@
     "surfaces": [
         "nix-packages",
         "repository-quality",
-        "devspace"
+        "devspace",
+        "lan-mouse"
     ],
     "variants": [
       {

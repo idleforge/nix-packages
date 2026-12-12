@@ -107,6 +107,7 @@
         })
         // lib.optionalAttrs (self.packages.${system} ? devspace) {
           devspace = self.packages.${system}.devspace.tests.runtime;
+          lan-mouse = self.packages.${system}.lan-mouse.tests.runtime;
         }
       );
     };

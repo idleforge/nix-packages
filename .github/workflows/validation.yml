@@ -23,6 +23,10 @@ jobs:
             extra-substituters = https://idleforge-packages.cachix.org
             extra-trusted-public-keys = idleforge-packages.cachix.org-1:doswcR/U23/Wku7tn6OBIdcpRJZRfgWnwaeudndzksc=
       - run: nix flake check
+      - name: Check Lan Mouse daemon IPC
+        run: |
+          root=$(nix build --no-link --print-out-paths .#lan-mouse)
+          nix shell --inputs-from . nixpkgs#python3 --command python3 nix/packages/lan-mouse/check.py "$root/bin/lan-mouse"
 
   publication-policy:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -71,8 +75,10 @@ jobs:
         run: |
           set -euo pipefail
           nix flake check
+          root=$(nix build --no-link --print-out-paths .#lan-mouse)
+          nix shell --inputs-from . nixpkgs#python3 --command python3 nix/packages/lan-mouse/check.py "$root/bin/lan-mouse"
           roots='{}'
-          for package in repository-quality devspace; do
+          for package in repository-quality devspace lan-mouse; do
             nix eval --json ".#$package.meta.license.free" | jq -e '. == true'
             root=$(nix build --no-link --print-out-paths ".#$package")
             test "$root" = "$(nix eval --raw ".#$package.outPath")"
@@ -129,3 +135,4 @@ jobs:
           done
           "$(jq -er '."repository-quality"' <<< "$ROOTS")/bin/repository-environment" --help
           "$(jq -er '.devspace' <<< "$ROOTS")/bin/devspace" --version
+          "$(jq -er '."lan-mouse"' <<< "$ROOTS")/bin/lan-mouse" --version
