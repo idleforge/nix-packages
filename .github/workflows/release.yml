@@ -23,7 +23,7 @@ concurrency:
 jobs:
   qualify:
     if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
     outputs:
       plan: ${{ steps.qualify.outputs.plan }}
@@ -50,7 +50,7 @@ jobs:
   publish:
     needs: qualify
     if: needs.qualify.outputs.plan != '' && (github.event_name == 'push' || inputs.publish)
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions:
       contents: write
