@@ -32,7 +32,7 @@ if [[ -d .github/workflows ]]; then
 fi
 
 if [[ -n "${workflow_files[*]:-}" ]]; then
-  actionlint -no-color "${workflow_files[@]}"
+  actionlint -config-file .github/actionlint.yaml -no-color "${workflow_files[@]}"
   for workflow in "${workflow_files[@]}"; do
     while IFS= read -r action; do
       action="${action%\"}"
