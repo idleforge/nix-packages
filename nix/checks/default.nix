@@ -5,29 +5,7 @@
   ...
 }:
 
-let
-  qualityChecks = {
-    nix-format =
-      pkgs.runCommand "nix-packages-nix-format"
-        {
-          nativeBuildInputs = [
-            pkgs.bash
-            pkgs.fd
-            pkgs.nixfmt-rs
-          ];
-        }
-        ''
-          bash ${source}/scripts/nixfmt-check ${source}
-          touch "$out"
-        '';
-    nix-lint = pkgs.runCommand "nix-packages-nix-lint" { nativeBuildInputs = [ pkgs.statix ]; } ''
-      cd ${source}
-      statix check .
-      touch "$out"
-    '';
-  };
-in
-qualityChecks
+(import ./quality.nix { inherit pkgs source; })
 // {
   repository-quality =
     assert repositoryQuality.meta.license.free;

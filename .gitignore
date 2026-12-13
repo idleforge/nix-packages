@@ -1,9 +1,11 @@
 .direnv/
-
-target/
-
 !/.beads/
 /.beads/*
 !/.beads/config.yaml
 !/.beads/metadata.json
 .beads.gate.lock
+*.gate.lock*
+/result
+/result-*
+
+target/
