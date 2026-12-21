@@ -8,6 +8,9 @@ bash ./scripts/nixfmt-check
 statix check .
 find scripts -maxdepth 1 -type f ! -name '*.py' -print0 | xargs -0 shellcheck
 PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts/tests -p test_release.py
+if [[ -e .git ]]; then
+  PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts/tests -p test_release_products.py
+fi
 if [[ -f .idleforge/beads.json ]]; then
   check-jsonschema --schemafile .idleforge/schema/repository-beads-v1.schema.json .idleforge/beads.json
 fi

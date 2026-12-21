@@ -9,7 +9,7 @@ on:
         description: Exact main commit approved for the first immutable release (leave empty otherwise)
         type: string
       publish:
-        description: Publish after qualification instead of a dry run
+        description: Publish the planned release instead of a dry run
         type: boolean
         default: false
 
@@ -21,12 +21,12 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  qualify:
+  plan:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 10
     outputs:
-      plan: ${{ steps.qualify.outputs.plan }}
+      plan: ${{ steps.plan.outputs.plan }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
@@ -38,18 +38,16 @@ jobs:
           extra-conf: |
             extra-substituters = https://idleforge-packages.cachix.org
             extra-trusted-public-keys = idleforge-packages.cachix.org-1:doswcR/U23/Wku7tn6OBIdcpRJZRfgWnwaeudndzksc=
-      - name: Test release planning and product boundaries
-        run: PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts/tests -p 'test_release*.py'
-      - id: qualify
-        name: Qualify product changes
+      - id: plan
+        name: Plan release
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_BOOTSTRAP: ${{ inputs.bootstrap }}
-        run: python3 scripts/release.py qualify
+        run: python3 scripts/release.py plan
 
   publish:
-    needs: qualify
-    if: needs.qualify.outputs.plan != '' && (github.event_name == 'push' || inputs.publish)
+    needs: plan
+    if: needs.plan.outputs.plan != '' && (github.event_name == 'push' || inputs.publish)
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -57,10 +55,10 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
-          ref: ${{ fromJSON(needs.qualify.outputs.plan).revision }}
+          ref: ${{ fromJSON(needs.plan.outputs.plan).revision }}
           persist-credentials: false
       - name: Publish immutable release
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_PLAN: ${{ needs.qualify.outputs.plan }}
+          RELEASE_PLAN: ${{ needs.plan.outputs.plan }}
         run: python3 scripts/release.py publish

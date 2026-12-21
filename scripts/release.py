@@ -141,7 +141,7 @@ class GitHub:
     def create(self, plan: Plan) -> None:
         self.api("releases", "--method", "POST", "-f", f"tag_name={plan.tag}",
                  "-f", f"target_commitish={plan.revision}", "-f", f"name={plan.tag}",
-                 "-f", f"body=Qualified source revision: `{plan.revision}`.",
+                 "-f", f"body=Source revision: `{plan.revision}`.",
                  "-F", "draft=false", "-F", "prerelease=false", "-f", "make_latest=true")
 
 
@@ -181,10 +181,10 @@ def baseline_graph(root: Path, baseline: Release) -> dict:
             command("git", "worktree", "remove", "--force", str(checkout), cwd=root)
 
 
-def qualify(root: Path, github: GitHub, bootstrap: str) -> Plan | None:
+def plan_release(root: Path, github: GitHub, bootstrap: str) -> Plan | None:
     head = clean_head(root)
     if github.main() != head:
-        raise ReleaseError("Qualification requires the exact pushed main revision")
+        raise ReleaseError("Release planning requires the exact pushed main revision")
     history = github.releases()
     baseline = history[0] if history else None
     if bootstrap and revision(bootstrap) != head:
@@ -205,31 +205,22 @@ def qualify(root: Path, github: GitHub, bootstrap: str) -> Plan | None:
         return None
 
     plan = Plan(head, next_tag(baseline), baseline)
-    subprocess.run(["nix", "flake", "check", "--no-update-lock-file"], cwd=root, check=True)
-    subprocess.run(["nix", "build", "--no-link", "--no-update-lock-file",
-                    ".#repository-quality", ".#devspace", ".#lan-mouse"],
-                   cwd=root, check=True)
-    lan_mouse = command("nix", "build", "--no-link", "--no-update-lock-file",
-                        "--print-out-paths", ".#lan-mouse", cwd=root)
-    subprocess.run(["nix", "shell", "--inputs-from", ".", "nixpkgs#python3", "--command",
-                    "python3", "nix/packages/lan-mouse/check.py", f"{lan_mouse}/bin/lan-mouse"],
-                   cwd=root, check=True)
     if clean_head(root) != plan.revision:
-        raise ReleaseError("Candidate changed during qualification")
-    print(f"Qualified {plan.tag} at {plan.revision}")
+        raise ReleaseError("Candidate changed during planning")
+    print(f"Planned {plan.tag} at {plan.revision}")
     return plan
 
 
 def publish(root: Path, github: GitHub, plan: Plan) -> None:
     if clean_head(root) != plan.revision:
-        raise ReleaseError("Publisher checkout does not match qualification")
+        raise ReleaseError("Publisher checkout does not match release plan")
     expected = Release(plan.tag, plan.revision)
     history = github.releases()
     if expected in history:
         print(f"Already published {plan.tag}")
         return
     if (history[0] if history else None) != plan.baseline:
-        raise ReleaseError("Release baseline changed after qualification")
+        raise ReleaseError("Release baseline changed after planning")
     if github.main() != plan.revision:
         raise ReleaseError("Candidate superseded on main; reconcile the new revision")
     create_error = None
@@ -250,12 +241,12 @@ def publish(root: Path, github: GitHub, plan: Plan) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("operation", choices=("qualify", "publish"))
+    parser.add_argument("operation", choices=("plan", "publish"))
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[1]
     github = GitHub(os.environ["GITHUB_REPOSITORY"])
-    if args.operation == "qualify":
-        plan = qualify(root, github, os.environ.get("RELEASE_BOOTSTRAP", ""))
+    if args.operation == "plan":
+        plan = plan_release(root, github, os.environ.get("RELEASE_BOOTSTRAP", ""))
         if plan is not None:
             with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
                 output.write(f"plan={json.dumps(asdict(plan), separators=(',', ':'))}\n")

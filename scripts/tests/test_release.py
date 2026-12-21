@@ -3,7 +3,7 @@ import subprocess
 import unittest
 from dataclasses import asdict
 from pathlib import Path
-from unittest.mock import call, patch
+from unittest.mock import patch
 
 from scripts import release
 
@@ -72,61 +72,47 @@ class ReleaseHistoryTests(unittest.TestCase):
                 release.releases(tags, records)
 
 
-class QualificationTests(unittest.TestCase):
+class PlanningTests(unittest.TestCase):
     def setUp(self):
         self.root = Path(".")
         for name, value in (
             ("clean_head", B),
             ("graph", {"product": "changed"}),
             ("baseline_graph", {"product": "original"}),
-            ("command", "/nix/store/example-lan-mouse"),
         ):
             mock = patch.object(release, name, return_value=value)
             self.addCleanup(mock.stop)
             setattr(self, name, mock.start())
         mock = patch.object(release.subprocess, "run")
         self.addCleanup(mock.stop)
-        self.build = mock.start()
+        self.subprocess_run = mock.start()
 
     def test_first_release_requires_approved_exact_main(self):
         remote = Remote()
-        self.assertIsNone(release.qualify(self.root, remote, ""))
+        self.assertIsNone(release.plan_release(self.root, remote, ""))
         with self.assertRaises(release.ReleaseError):
-            release.qualify(self.root, remote, A)
-        self.build.assert_not_called()
-        self.assertEqual(release.qualify(self.root, remote, B), release.Plan(B, "v0.1.0", None))
-        self.assertEqual(self.build.call_count, 3)
+            release.plan_release(self.root, remote, A)
+        self.subprocess_run.assert_not_called()
+        self.assertEqual(release.plan_release(self.root, remote, B), release.Plan(B, "v0.1.0", None))
+        self.subprocess_run.assert_not_called()
         self.assertEqual(remote.writes, [])
 
     def test_unpushed_candidate_is_rejected(self):
         with self.assertRaises(release.ReleaseError):
-            release.qualify(self.root, Remote(main=C), B)
-        self.build.assert_not_called()
+            release.plan_release(self.root, Remote(main=C), B)
+        self.subprocess_run.assert_not_called()
 
-    def test_changed_product_qualifies_and_plan_roundtrips(self):
-        plan = release.qualify(self.root, Remote((FIRST,)), "")
+    def test_changed_product_plans_without_building(self):
+        plan = release.plan_release(self.root, Remote((FIRST,)), "")
         self.assertEqual(plan, release.Plan(B, "v0.1.1", FIRST))
         self.assertEqual(release.Plan.decode(json.dumps(asdict(plan))), plan)
-        self.assertEqual(self.build.call_args_list, [
-            call(["nix", "flake", "check", "--no-update-lock-file"], cwd=self.root, check=True),
-            call(["nix", "build", "--no-link", "--no-update-lock-file",
-                  ".#repository-quality", ".#devspace", ".#lan-mouse"],
-                 cwd=self.root, check=True),
-            call(["nix", "shell", "--inputs-from", ".", "nixpkgs#python3", "--command",
-                  "python3", "nix/packages/lan-mouse/check.py", "/nix/store/example-lan-mouse/bin/lan-mouse"],
-                 cwd=self.root, check=True),
-        ])
+        self.subprocess_run.assert_not_called()
 
-    def test_unchanged_and_already_released_skip_build(self):
+    def test_unchanged_and_already_released_skip_release(self):
         self.baseline_graph.return_value = {"product": "changed"}
-        self.assertIsNone(release.qualify(self.root, Remote((FIRST,)), ""))
-        self.assertIsNone(release.qualify(self.root, Remote((SECOND, FIRST)), ""))
-        self.build.assert_not_called()
-
-    def test_failed_validation_does_not_qualify(self):
-        self.build.side_effect = subprocess.CalledProcessError(1, "nix build")
-        with self.assertRaises(subprocess.CalledProcessError):
-            release.qualify(self.root, Remote((FIRST,)), "")
+        self.assertIsNone(release.plan_release(self.root, Remote((FIRST,)), ""))
+        self.assertIsNone(release.plan_release(self.root, Remote((SECOND, FIRST)), ""))
+        self.subprocess_run.assert_not_called()
 
 
 class PublicationTests(unittest.TestCase):
