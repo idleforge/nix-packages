@@ -33,7 +33,7 @@ jobs:
           ref: ${{ github.event_name == 'push' && 'refs/heads/main' || github.sha }}
           fetch-depth: 0
           persist-credentials: false
-      - uses: DeterminateSystems/nix-installer-action@21a544727d0c62386e78b4befe52d19ad12692e3 # v17
+      - uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
         with:
           extra-conf: |
             extra-substituters = https://idleforge-packages.cachix.org
