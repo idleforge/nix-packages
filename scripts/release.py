@@ -13,9 +13,10 @@ from pathlib import Path
 from typing import Any
 
 
-INITIAL_TAG = "v0.1.0"
+PACKAGES = "v0.1."
+QUALITY = "quality-v1.0."
+CHANNELS = (PACKAGES, QUALITY)
 SHA = re.compile(r"[0-9a-f]{40}")
-TAG = re.compile(r"v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
 
 
 class ReleaseError(RuntimeError):
@@ -26,18 +27,11 @@ def command(*args: str, cwd: Path | None = None) -> str:
     return subprocess.check_output(args, cwd=cwd, text=True).strip()
 
 
-def version(tag: str) -> tuple[int, int, int]:
-    match = TAG.fullmatch(tag)
-    if not match:
-        raise ReleaseError(f"Unsupported release tag: {tag}")
-    major, minor, patch = map(int, match.groups())
-    return major, minor, patch
-
-
-def require_series(tag: str) -> None:
-    major, minor, _ = version(tag)
-    if (major, minor) != (0, 1):
-        raise ReleaseError(f"Unexpected release series: {tag}")
+def series(tag: str) -> str:
+    for prefix in CHANNELS:
+        if tag.startswith(prefix) and re.fullmatch(r"0|[1-9][0-9]*", tag[len(prefix):]):
+            return prefix
+    raise ReleaseError(f"Unexpected release series: {tag}")
 
 
 def revision(value: str) -> str:
@@ -52,7 +46,7 @@ class Release:
     revision: str
 
     def __post_init__(self) -> None:
-        require_series(self.tag)
+        series(self.tag)
         revision(self.revision)
 
 
@@ -64,29 +58,29 @@ class Plan:
 
     def __post_init__(self) -> None:
         revision(self.revision)
-        if self.tag != next_tag(self.baseline):
+        if self.tag != next_tag(self.baseline, series(self.tag)):
             raise ReleaseError("Plan tag does not advance its baseline")
 
     @classmethod
-    def decode(cls, value: str) -> Plan:
-        payload = json.loads(value)
+    def decode(cls, payload: dict) -> Plan:
         if payload["baseline"] is not None:
             payload["baseline"] = Release(**payload["baseline"])
         return cls(**payload)
 
 
-def next_tag(baseline: Release | None) -> str:
+def next_tag(baseline: Release | None, prefix: str) -> str:
     if baseline is None:
-        return INITIAL_TAG
-    major, minor, patch = version(baseline.tag)
-    return f"v{major}.{minor}.{patch + 1}"
+        return prefix + "0"
+    if series(baseline.tag) != prefix:
+        raise ReleaseError("Baseline belongs to a different channel")
+    return prefix + str(int(baseline.tag[len(prefix):]) + 1)
 
 
 def releases(tags: list[dict], records: list[dict], pending: Release | None = None) -> tuple[Release, ...]:
     refs: dict[str, str] = {}
     for tag in tags:
         name = tag["name"]
-        require_series(name)
+        series(name)
         if name in refs:
             raise ReleaseError(f"Duplicate tag: {name}")
         refs[name] = revision(tag["commit"]["sha"])
@@ -98,7 +92,7 @@ def releases(tags: list[dict], records: list[dict], pending: Release | None = No
     seen: set[str] = set()
     for record in records:
         name = record["tag_name"]
-        require_series(name)
+        series(name)
         if (record.get("immutable") is not True or record.get("draft") is not False
                 or record.get("prerelease") is not False):
             raise ReleaseError(f"Release is not published, stable and immutable: {name}")
@@ -113,11 +107,14 @@ def releases(tags: list[dict], records: list[dict], pending: Release | None = No
     orphaned = refs.keys() - published.keys()
     if orphaned - ({pending.tag} if pending else set()):
         raise ReleaseError("Tags without immutable releases; operator reconciliation required")
-    history = tuple(sorted(published.values(), key=lambda item: version(item.tag), reverse=True))
-    for patch, item in enumerate(reversed(history)):
-        if item.tag != f"v0.1.{patch}":
+    history = []
+    for prefix in CHANNELS:
+        count = sum(tag.startswith(prefix) for tag in published)
+        try:
+            history.extend(published[prefix + str(i)] for i in reversed(range(count)))
+        except KeyError:
             raise ReleaseError("Immutable release sequence has a gap")
-    return history
+    return tuple(history)
 
 
 class GitHub:
@@ -142,7 +139,8 @@ class GitHub:
         self.api("releases", "--method", "POST", "-f", f"tag_name={plan.tag}",
                  "-f", f"target_commitish={plan.revision}", "-f", f"name={plan.tag}",
                  "-f", f"body=Source revision: `{plan.revision}`.",
-                 "-F", "draft=false", "-F", "prerelease=false", "-f", "make_latest=true")
+                 "-F", "draft=false", "-F", "prerelease=false",
+                 "-f", "make_latest=true" if series(plan.tag) == PACKAGES else "make_latest=false")
 
 
 def clean_head(root: Path) -> str:
@@ -181,34 +179,46 @@ def baseline_graph(root: Path, baseline: Release) -> dict:
             command("git", "worktree", "remove", "--force", str(checkout), cwd=root)
 
 
-def plan_release(root: Path, github: GitHub, bootstrap: str) -> Plan | None:
+def latest(history: tuple[Release, ...], prefix: str) -> Release | None:
+    return next((item for item in history if series(item.tag) == prefix), None)
+
+
+def products(outputs: dict, prefix: str) -> dict:
+    if prefix == PACKAGES:
+        return outputs
+    return {system: packages["repository-quality"] for system, packages in outputs.items()}
+
+
+def plan_releases(root: Path, github: GitHub, bootstrap: str) -> list[Plan]:
     head = clean_head(root)
     if github.main() != head:
         raise ReleaseError("Release planning requires the exact pushed main revision")
     history = github.releases()
-    baseline = history[0] if history else None
     if bootstrap and revision(bootstrap) != head:
         raise ReleaseError("Bootstrap approval must identify the exact candidate revision")
-    if baseline is None and not bootstrap:
-        print("No immutable baseline. Explicit bootstrap approval required.")
-        return None
-    if baseline is not None:
-        if baseline.revision == head:
-            print(f"Revision already released as {baseline.tag}")
-            return None
-        if bootstrap:
-            raise ReleaseError("Cannot bootstrap an existing release sequence")
+    if bootstrap and all(latest(history, prefix) for prefix in CHANNELS):
+        raise ReleaseError("Cannot bootstrap an existing release sequence")
 
     candidate = graph(root)
-    if baseline is not None and candidate == baseline_graph(root, baseline):
-        print(f"Product graph unchanged since {baseline.tag}")
-        return None
-
-    plan = Plan(head, next_tag(baseline), baseline)
-    if clean_head(root) != plan.revision:
+    plans = []
+    for prefix in CHANNELS:
+        baseline = latest(history, prefix)
+        if baseline is None:
+            if not bootstrap:
+                print(f"Explicit bootstrap approval required for {prefix}0")
+                continue
+        else:
+            if baseline.revision == head:
+                continue
+            previous = baseline_graph(root, baseline)
+            if products(candidate, prefix) == products(previous, prefix):
+                continue
+        plan = Plan(head, next_tag(baseline, prefix), baseline)
+        print(f"Planned {plan.tag} at {head}")
+        plans.append(plan)
+    if clean_head(root) != head:
         raise ReleaseError("Candidate changed during planning")
-    print(f"Planned {plan.tag} at {plan.revision}")
-    return plan
+    return plans
 
 
 def publish(root: Path, github: GitHub, plan: Plan) -> None:
@@ -219,7 +229,7 @@ def publish(root: Path, github: GitHub, plan: Plan) -> None:
     if expected in history:
         print(f"Already published {plan.tag}")
         return
-    if (history[0] if history else None) != plan.baseline:
+    if latest(history, series(plan.tag)) != plan.baseline:
         raise ReleaseError("Release baseline changed after planning")
     if github.main() != plan.revision:
         raise ReleaseError("Candidate superseded on main; reconcile the new revision")
@@ -246,12 +256,14 @@ def main() -> None:
     root = Path(__file__).resolve().parents[1]
     github = GitHub(os.environ["GITHUB_REPOSITORY"])
     if args.operation == "plan":
-        plan = plan_release(root, github, os.environ.get("RELEASE_BOOTSTRAP", ""))
-        if plan is not None:
+        plans = plan_releases(root, github, os.environ.get("RELEASE_BOOTSTRAP", ""))
+        if plans:
             with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-                output.write(f"plan={json.dumps(asdict(plan), separators=(',', ':'))}\n")
+                payload = json.dumps([asdict(plan) for plan in plans], separators=(',', ':'))
+                output.write(f"plan={payload}\n")
     else:
-        publish(root, github, Plan.decode(os.environ["RELEASE_PLAN"]))
+        for payload in json.loads(os.environ["RELEASE_PLAN"]):
+            publish(root, github, Plan.decode(payload))
 
 
 if __name__ == "__main__":

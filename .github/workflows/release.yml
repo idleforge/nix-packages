@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       bootstrap:
-        description: Exact main commit approved for the first immutable release (leave empty otherwise)
+        description: Exact main commit approved to bootstrap missing release channels
         type: string
       publish:
         description: Publish the planned release instead of a dry run
@@ -55,7 +55,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ fromJSON(needs.plan.outputs.plan).revision }}
+          ref: ${{ fromJSON(needs.plan.outputs.plan)[0].revision }}
           persist-credentials: false
       - name: Publish immutable release
         env:

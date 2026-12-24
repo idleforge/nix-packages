@@ -1,4 +1,3 @@
-import json
 import subprocess
 import unittest
 from dataclasses import asdict
@@ -13,6 +12,7 @@ B = "b" * 40
 C = "c" * 40
 FIRST = release.Release("v0.1.0", A)
 SECOND = release.Release("v0.1.1", B)
+QUALITY = release.Release("quality-v1.0.0", A)
 
 
 def tag(name, sha):
@@ -51,13 +51,15 @@ class Remote(release.GitHub):
 class ReleaseHistoryTests(unittest.TestCase):
     def test_sequence_starts_at_first_immutable_release(self):
         self.assertEqual(Remote().releases(), ())
-        self.assertEqual(release.next_tag(None), "v0.1.0")
+        self.assertEqual(release.next_tag(None, release.PACKAGES), "v0.1.0")
         self.assertEqual(Remote((SECOND, FIRST)).releases(), (SECOND, FIRST))
         with self.assertRaises(release.ReleaseError):
             release.Release("v0.2.0", C)
 
     def test_new_series_fails_closed(self):
         cases = [
+            ([tag("quality-v1.0.1", A)], [record("quality-v1.0.1")]),
+            ([tag("quality-v1.0.0", A)], [record("quality-v1.0.0", immutable=False)]),
             ([tag("v0.1.0", A)], []),
             ([], [record("v0.1.0")]),
             ([tag("v0.1.0", A)], [record("v0.1.0", immutable=False)]),
@@ -77,8 +79,8 @@ class PlanningTests(unittest.TestCase):
         self.root = Path(".")
         for name, value in (
             ("clean_head", B),
-            ("graph", {"product": "changed"}),
-            ("baseline_graph", {"product": "original"}),
+            ("graph", {"linux": {"repository-quality": "lint", "devspace": "new"}}),
+            ("baseline_graph", {"linux": {"repository-quality": "lint", "devspace": "old"}}),
         ):
             mock = patch.object(release, name, return_value=value)
             self.addCleanup(mock.stop)
@@ -89,29 +91,46 @@ class PlanningTests(unittest.TestCase):
 
     def test_first_release_requires_approved_exact_main(self):
         remote = Remote()
-        self.assertIsNone(release.plan_release(self.root, remote, ""))
+        self.assertEqual(release.plan_releases(self.root, remote, ""), [])
         with self.assertRaises(release.ReleaseError):
-            release.plan_release(self.root, remote, A)
+            release.plan_releases(self.root, remote, A)
         self.subprocess_run.assert_not_called()
-        self.assertEqual(release.plan_release(self.root, remote, B), release.Plan(B, "v0.1.0", None))
+        self.assertEqual(release.plan_releases(self.root, remote, B), [
+            release.Plan(B, "v0.1.0", None), release.Plan(B, "quality-v1.0.0", None),
+        ])
         self.subprocess_run.assert_not_called()
         self.assertEqual(remote.writes, [])
 
     def test_unpushed_candidate_is_rejected(self):
         with self.assertRaises(release.ReleaseError):
-            release.plan_release(self.root, Remote(main=C), B)
+            release.plan_releases(self.root, Remote(main=C), B)
         self.subprocess_run.assert_not_called()
 
     def test_changed_product_plans_without_building(self):
-        plan = release.plan_release(self.root, Remote((FIRST,)), "")
+        plan, = release.plan_releases(self.root, Remote((QUALITY, FIRST)), "")
         self.assertEqual(plan, release.Plan(B, "v0.1.1", FIRST))
-        self.assertEqual(release.Plan.decode(json.dumps(asdict(plan))), plan)
+        self.assertEqual(release.Plan.decode(asdict(plan)), plan)
         self.subprocess_run.assert_not_called()
 
+    def test_quality_bootstrap_does_not_repeat_product_release(self):
+        remote = Remote((SECOND, FIRST))
+        self.assertEqual(release.plan_releases(self.root, remote, B), [
+            release.Plan(B, "quality-v1.0.0", None),
+        ])
+
+    def test_quality_change_advances_both_and_recovers_partial_publication(self):
+        self.graph.return_value["linux"]["repository-quality"] = "new lint"
+        plans = release.plan_releases(self.root, Remote((QUALITY, FIRST)), "")
+        self.assertEqual([plan.tag for plan in plans], ["v0.1.1", "quality-v1.0.1"])
+        remote = Remote((SECOND, QUALITY, FIRST))
+        self.assertEqual(release.plan_releases(self.root, remote, ""), plans[1:])
+        release.publish(self.root, remote, plans[1])
+        self.assertEqual(release.plan_releases(self.root, remote, ""), [])
+
     def test_unchanged_and_already_released_skip_release(self):
-        self.baseline_graph.return_value = {"product": "changed"}
-        self.assertIsNone(release.plan_release(self.root, Remote((FIRST,)), ""))
-        self.assertIsNone(release.plan_release(self.root, Remote((SECOND, FIRST)), ""))
+        self.baseline_graph.return_value = self.graph.return_value
+        self.assertEqual(release.plan_releases(self.root, Remote((FIRST, QUALITY)), ""), [])
+        self.assertEqual(release.plan_releases(self.root, Remote((SECOND, FIRST)), ""), [])
         self.subprocess_run.assert_not_called()
 
 
