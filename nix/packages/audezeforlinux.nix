@@ -4,12 +4,15 @@
   fetchzip,
   python3,
 }:
+let
+  rev = "d02d6f03f2be36845b7e1bbc0fe86c43e4cdd4c6";
+in
 stdenvNoCC.mkDerivation {
   pname = "audezeforlinux";
-  version = "0.1.0-unstable-d02d6f0";
+  version = "0.1.0-unstable-${builtins.substring 0 7 rev}";
 
   src = fetchzip {
-    url = "https://codeload.github.com/scotthowson/audezeforlinux/tar.gz/d02d6f03f2be36845b7e1bbc0fe86c43e4cdd4c6";
+    url = "https://codeload.github.com/scotthowson/audezeforlinux/tar.gz/${rev}";
     extension = "tar.gz";
     hash = "sha256-YbdeWeyye2gExXh/1IW6ADI8ZeeoNC2nOoNQ1l7HBbs=";
   };
