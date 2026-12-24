@@ -28,6 +28,7 @@ stdenvNoCC.mkDerivation {
   doInstallCheck = true;
   installCheckPhase = ''
     cd "$TMPDIR"
+    export PYTHONDONTWRITEBYTECODE=1
     "$out/bin/audezeforlinux" dashboard --help
     PYTHONPATH="$out/lib/audezeforlinux" ${python3}/bin/python3 -c 'import curses, maxwell2.interactive'
   '';
