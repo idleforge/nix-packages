@@ -78,7 +78,7 @@ jobs:
           root=$(nix build --no-link --print-out-paths .#lan-mouse)
           nix shell --inputs-from . nixpkgs#python3 --command python3 nix/packages/lan-mouse/check.py "$root/bin/lan-mouse"
           roots='{}'
-          for package in repository-quality devspace lan-mouse; do
+          for package in repository-quality devspace lan-mouse audezeforlinux; do
             nix eval --json ".#$package.meta.license.free" | jq -e '. == true'
             root=$(nix build --no-link --print-out-paths ".#$package")
             test "$root" = "$(nix eval --raw ".#$package.outPath")"
@@ -138,3 +138,4 @@ jobs:
           "$quality/bin/markdown-prose" --help
           "$(jq -er '.devspace' <<< "$ROOTS")/bin/devspace" --version
           "$(jq -er '."lan-mouse"' <<< "$ROOTS")/bin/lan-mouse" --version
+          "$(jq -er '.audezeforlinux' <<< "$ROOTS")/bin/audezeforlinux" dashboard --help
