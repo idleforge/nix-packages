@@ -4,8 +4,9 @@ Public Nix packages maintained by IdleForge. GitHub Actions builds and tests the
 
 | Package | Description |
 | --- | --- |
-| `devspace` | MCP server for local coding workspaces |
-| `lan-mouse` | Input sharing with evdev emulation |
+| [`devspace`](https://github.com/Waishnav/devspace) | MCP server for local coding workspaces |
+| [`lan-mouse`](https://github.com/feschber/lan-mouse) | Input sharing with evdev emulation |
+| [`audezeforlinux`](https://github.com/junaydirfan/audezeforlinux) | CLI and interactive dashboard for Audeze Maxwell headsets |
 | `repository-quality` | Repository checks and Markdown prose tooling |
 
 ## Use
