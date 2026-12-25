@@ -5,16 +5,16 @@
   python3,
 }:
 let
-  rev = "d02d6f03f2be36845b7e1bbc0fe86c43e4cdd4c6";
+  rev = "e158a4e8ea85eeb07d0f3acd55885340eb81c80e";
 in
 stdenvNoCC.mkDerivation {
   pname = "audezeforlinux";
   version = "0.1.0-unstable-${builtins.substring 0 7 rev}";
 
   src = fetchzip {
-    url = "https://codeload.github.com/scotthowson/audezeforlinux/tar.gz/${rev}";
+    url = "https://codeload.github.com/junaydirfan/audezeforlinux/tar.gz/${rev}";
     extension = "tar.gz";
-    hash = "sha256-YbdeWeyye2gExXh/1IW6ADI8ZeeoNC2nOoNQ1l7HBbs=";
+    hash = "sha256-57z+9V4w/biW6vgH7BSyeu0pJjEfoeTiRlRZBdkVKVc=";
   };
 
   buildInputs = [ python3 ];
@@ -38,7 +38,7 @@ stdenvNoCC.mkDerivation {
 
   meta = {
     description = "CLI and interactive dashboard for Audeze Maxwell headsets";
-    homepage = "https://github.com/scotthowson/audezeforlinux";
+    homepage = "https://github.com/junaydirfan/audezeforlinux";
     license = lib.licenses.mit;
     mainProgram = "audezeforlinux";
     platforms = lib.platforms.linux;
