@@ -1,7 +1,7 @@
 {
   description = "Nix Packages repository environment";
 
-  inputs.nixpkgs.url = "https://flakehub.com/f/DeterminateSystems/nixpkgs-weekly/=0.1.1139489";
+  inputs.nixpkgs.url = "https://flakehub.com/f/DeterminateSystems/nixpkgs-weekly/=0.1.1143916";
 
   outputs =
     {
