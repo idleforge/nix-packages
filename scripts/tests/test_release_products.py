@@ -2,13 +2,46 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
-from scripts.release import graph
+from scripts.release import Release, baseline_graph, graph
 
 
 ROOT = Path(__file__).resolve().parents[2]
 
 
 class ProductBoundaryTests(unittest.TestCase):
+    def test_only_quality_follows_consumer_nixpkgs(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "repo"
+            subprocess.run(["git", "init", "-q", root], check=True)
+
+            def commit(pin):
+                source = root.parent / pin
+                source.mkdir()
+                (source / "flake.nix").write_text(
+                    '{ outputs = { self }: { id = "' + pin * 32 + '"; }; }'
+                )
+                (root / "flake.nix").write_text(f"""
+                  {{
+                    inputs.nixpkgs.url = "path:{source}";
+                    outputs = {{ self, nixpkgs }}: {{
+                      packages.linux.repository-quality.drvPath =
+                        "/nix/store/${{nixpkgs.id}}-quality.drv";
+                    }};
+                  }}
+                """)
+                subprocess.run(["git", "add", "flake.nix"], cwd=root, check=True)
+                subprocess.run(["nix", "flake", "lock"], cwd=root, check=True)
+                subprocess.run(["git", "add", "flake.lock"], cwd=root, check=True)
+                subprocess.run(["git", "-c", "user.name=test", "-c", "user.email=test@example.org",
+                                "commit", "-qm", pin], cwd=root, check=True)
+
+            commit("a")
+            base = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
+            commit("b")
+            current = graph(root)
+            self.assertEqual(baseline_graph(root, Release("quality-v1.0.0", base)), current)
+            self.assertNotEqual(baseline_graph(root, Release("v0.1.0", base)), current)
+
     def test_graph_tracks_declared_native_products(self):
         with tempfile.TemporaryDirectory(prefix="nixpkg-products-") as directory:
             root = Path(directory)
