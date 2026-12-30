@@ -149,8 +149,11 @@ def clean_head(root: Path) -> str:
     return revision(command("git", "rev-parse", "HEAD", cwd=root))
 
 
-def graph(root: Path) -> dict:
-    result = json.loads(command("nix", "eval", "--json", "--no-update-lock-file",
+def graph(root: Path, candidate: Path | None = None) -> dict:
+    flags = ("--no-update-lock-file",) if candidate is None else (
+        "--inputs-from", str(candidate), "--override-input", "nixpkgs", "nixpkgs", "--no-write-lock-file",
+    )
+    result = json.loads(command("nix", "eval", "--json", *flags,
                                 ".#packages", "--apply",
                                 'builtins.mapAttrs (_: packages: builtins.mapAttrs '
                                 '(_: package: package.drvPath) '
@@ -174,7 +177,7 @@ def baseline_graph(root: Path, baseline: Release) -> dict:
         checkout = Path(temp) / "source"
         command("git", "worktree", "add", "--detach", str(checkout), baseline.revision, cwd=root)
         try:
-            return graph(checkout)
+            return graph(checkout, root if series(baseline.tag) == QUALITY else None)
         finally:
             command("git", "worktree", "remove", "--force", str(checkout), cwd=root)
 
