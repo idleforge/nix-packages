@@ -15,7 +15,7 @@ from typing import Any
 
 PACKAGES = "v0.1."
 QUALITY = "quality-v1.0."
-CHANNELS = (PACKAGES, QUALITY)
+HISTORICAL_SERIES = (PACKAGES, QUALITY)
 SHA = re.compile(r"[0-9a-f]{40}")
 
 
@@ -28,7 +28,7 @@ def command(*args: str, cwd: Path | None = None) -> str:
 
 
 def series(tag: str) -> str:
-    for prefix in CHANNELS:
+    for prefix in HISTORICAL_SERIES:
         if tag.startswith(prefix) and re.fullmatch(r"0|[1-9][0-9]*", tag[len(prefix):]):
             return prefix
     raise ReleaseError(f"Unexpected release series: {tag}")
@@ -58,7 +58,7 @@ class Plan:
 
     def __post_init__(self) -> None:
         revision(self.revision)
-        if self.tag != next_tag(self.baseline, series(self.tag)):
+        if self.tag != next_tag(self.baseline):
             raise ReleaseError("Plan tag does not advance its baseline")
 
     @classmethod
@@ -68,12 +68,12 @@ class Plan:
         return cls(**payload)
 
 
-def next_tag(baseline: Release | None, prefix: str) -> str:
+def next_tag(baseline: Release | None) -> str:
     if baseline is None:
-        return prefix + "0"
-    if series(baseline.tag) != prefix:
+        return PACKAGES + "0"
+    if series(baseline.tag) != PACKAGES:
         raise ReleaseError("Baseline belongs to a different channel")
-    return prefix + str(int(baseline.tag[len(prefix):]) + 1)
+    return PACKAGES + str(int(baseline.tag[len(PACKAGES):]) + 1)
 
 
 def releases(tags: list[dict], records: list[dict], pending: Release | None = None) -> tuple[Release, ...]:
@@ -108,7 +108,7 @@ def releases(tags: list[dict], records: list[dict], pending: Release | None = No
     if orphaned - ({pending.tag} if pending else set()):
         raise ReleaseError("Tags without immutable releases; operator reconciliation required")
     history = []
-    for prefix in CHANNELS:
+    for prefix in HISTORICAL_SERIES:
         count = sum(tag.startswith(prefix) for tag in published)
         try:
             history.extend(published[prefix + str(i)] for i in reversed(range(count)))
@@ -140,7 +140,7 @@ class GitHub:
                  "-f", f"target_commitish={plan.revision}", "-f", f"name={plan.tag}",
                  "-f", f"body=Source revision: `{plan.revision}`.",
                  "-F", "draft=false", "-F", "prerelease=false",
-                 "-f", "make_latest=true" if series(plan.tag) == PACKAGES else "make_latest=false")
+                 "-f", "make_latest=true")
 
 
 def clean_head(root: Path) -> str:
@@ -149,11 +149,8 @@ def clean_head(root: Path) -> str:
     return revision(command("git", "rev-parse", "HEAD", cwd=root))
 
 
-def graph(root: Path, candidate: Path | None = None) -> dict:
-    flags = ("--no-update-lock-file",) if candidate is None else (
-        "--inputs-from", str(candidate), "--override-input", "nixpkgs", "nixpkgs", "--no-write-lock-file",
-    )
-    result = json.loads(command("nix", "eval", "--json", *flags,
+def graph(root: Path) -> dict:
+    result = json.loads(command("nix", "eval", "--json", "--no-update-lock-file",
                                 ".#packages", "--apply",
                                 'builtins.mapAttrs (_: packages: builtins.mapAttrs '
                                 '(_: package: package.drvPath) '
@@ -177,19 +174,13 @@ def baseline_graph(root: Path, baseline: Release) -> dict:
         checkout = Path(temp) / "source"
         command("git", "worktree", "add", "--detach", str(checkout), baseline.revision, cwd=root)
         try:
-            return graph(checkout, root if series(baseline.tag) == QUALITY else None)
+            return graph(checkout)
         finally:
             command("git", "worktree", "remove", "--force", str(checkout), cwd=root)
 
 
-def latest(history: tuple[Release, ...], prefix: str) -> Release | None:
-    return next((item for item in history if series(item.tag) == prefix), None)
-
-
-def products(outputs: dict, prefix: str) -> dict:
-    if prefix == PACKAGES:
-        return outputs
-    return {system: packages["repository-quality"] for system, packages in outputs.items()}
+def latest(history: tuple[Release, ...]) -> Release | None:
+    return next((item for item in history if series(item.tag) == PACKAGES), None)
 
 
 def plan_releases(root: Path, github: GitHub, bootstrap: str) -> list[Plan]:
@@ -199,29 +190,20 @@ def plan_releases(root: Path, github: GitHub, bootstrap: str) -> list[Plan]:
     history = github.releases()
     if bootstrap and revision(bootstrap) != head:
         raise ReleaseError("Bootstrap approval must identify the exact candidate revision")
-    if bootstrap and all(latest(history, prefix) for prefix in CHANNELS):
+    baseline = latest(history)
+    if bootstrap and baseline is not None:
         raise ReleaseError("Cannot bootstrap an existing release sequence")
-
+    if baseline is None and not bootstrap:
+        print(f"Explicit bootstrap approval required for {PACKAGES}0")
+        return []
     candidate = graph(root)
-    plans = []
-    for prefix in CHANNELS:
-        baseline = latest(history, prefix)
-        if baseline is None:
-            if not bootstrap:
-                print(f"Explicit bootstrap approval required for {prefix}0")
-                continue
-        else:
-            if baseline.revision == head:
-                continue
-            previous = baseline_graph(root, baseline)
-            if products(candidate, prefix) == products(previous, prefix):
-                continue
-        plan = Plan(head, next_tag(baseline, prefix), baseline)
-        print(f"Planned {plan.tag} at {head}")
-        plans.append(plan)
+    if baseline and (baseline.revision == head or candidate == baseline_graph(root, baseline)):
+        return []
+    plan = Plan(head, next_tag(baseline), baseline)
+    print(f"Planned {plan.tag} at {head}")
     if clean_head(root) != head:
         raise ReleaseError("Candidate changed during planning")
-    return plans
+    return [plan]
 
 
 def publish(root: Path, github: GitHub, plan: Plan) -> None:
@@ -232,7 +214,7 @@ def publish(root: Path, github: GitHub, plan: Plan) -> None:
     if expected in history:
         print(f"Already published {plan.tag}")
         return
-    if latest(history, series(plan.tag)) != plan.baseline:
+    if latest(history) != plan.baseline:
         raise ReleaseError("Release baseline changed after planning")
     if github.main() != plan.revision:
         raise ReleaseError("Candidate superseded on main; reconcile the new revision")

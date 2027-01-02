@@ -51,7 +51,7 @@ class Remote(release.GitHub):
 class ReleaseHistoryTests(unittest.TestCase):
     def test_sequence_starts_at_first_immutable_release(self):
         self.assertEqual(Remote().releases(), ())
-        self.assertEqual(release.next_tag(None, release.PACKAGES), "v0.1.0")
+        self.assertEqual(release.next_tag(None), "v0.1.0")
         self.assertEqual(Remote((SECOND, FIRST)).releases(), (SECOND, FIRST))
         with self.assertRaises(release.ReleaseError):
             release.Release("v0.2.0", C)
@@ -79,8 +79,8 @@ class PlanningTests(unittest.TestCase):
         self.root = Path(".")
         for name, value in (
             ("clean_head", B),
-            ("graph", {"linux": {"repository-quality": "lint", "devspace": "new"}}),
-            ("baseline_graph", {"linux": {"repository-quality": "lint", "devspace": "old"}}),
+            ("graph", {"linux": {"devspace": "new"}}),
+            ("baseline_graph", {"linux": {"devspace": "old"}}),
         ):
             mock = patch.object(release, name, return_value=value)
             self.addCleanup(mock.stop)
@@ -96,10 +96,15 @@ class PlanningTests(unittest.TestCase):
             release.plan_releases(self.root, remote, A)
         self.subprocess_run.assert_not_called()
         self.assertEqual(release.plan_releases(self.root, remote, B), [
-            release.Plan(B, "v0.1.0", None), release.Plan(B, "quality-v1.0.0", None),
+            release.Plan(B, "v0.1.0", None),
         ])
         self.subprocess_run.assert_not_called()
         self.assertEqual(remote.writes, [])
+
+    def test_approved_bootstrap_rejects_invalid_package_graph(self):
+        self.graph.side_effect = release.ReleaseError("Invalid product identity")
+        with self.assertRaisesRegex(release.ReleaseError, "Invalid product identity"):
+            release.plan_releases(self.root, Remote(), B)
 
     def test_unpushed_candidate_is_rejected(self):
         with self.assertRaises(release.ReleaseError):
@@ -112,20 +117,9 @@ class PlanningTests(unittest.TestCase):
         self.assertEqual(release.Plan.decode(asdict(plan)), plan)
         self.subprocess_run.assert_not_called()
 
-    def test_quality_bootstrap_does_not_repeat_product_release(self):
-        remote = Remote((SECOND, FIRST))
-        self.assertEqual(release.plan_releases(self.root, remote, B), [
-            release.Plan(B, "quality-v1.0.0", None),
-        ])
-
-    def test_quality_change_advances_both_and_recovers_partial_publication(self):
-        self.graph.return_value["linux"]["repository-quality"] = "new lint"
-        plans = release.plan_releases(self.root, Remote((QUALITY, FIRST)), "")
-        self.assertEqual([plan.tag for plan in plans], ["v0.1.1", "quality-v1.0.1"])
-        remote = Remote((SECOND, QUALITY, FIRST))
-        self.assertEqual(release.plan_releases(self.root, remote, ""), plans[1:])
-        release.publish(self.root, remote, plans[1])
-        self.assertEqual(release.plan_releases(self.root, remote, ""), [])
+    def test_retired_tags_cannot_be_published(self):
+        with self.assertRaises(release.ReleaseError):
+            release.Plan(B, "quality-v1.0.1", QUALITY)
 
     def test_unchanged_and_already_released_skip_release(self):
         self.baseline_graph.return_value = self.graph.return_value
