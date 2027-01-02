@@ -78,7 +78,7 @@ jobs:
           root=$(nix build --no-link --print-out-paths .#lan-mouse)
           nix shell --inputs-from . nixpkgs#python3 --command python3 nix/packages/lan-mouse/check.py "$root/bin/lan-mouse"
           roots='{}'
-          for package in repository-quality devspace lan-mouse audezeforlinux anki-connect-server; do
+          for package in devspace lan-mouse audezeforlinux anki-connect-server; do
             license=$(nix eval --json ".#$package.meta" --apply 'meta: meta.license or null')
             if [[ "$license" == null ]]; then
               echo "::warning::$package has no declared license"
@@ -138,9 +138,6 @@ jobs:
             nix path-info --json --json-format 1 "$root" | jq -e --arg root "$root" '
               .[$root].signatures | any(startswith("idleforge-packages.cachix.org-1:"))'
           done
-          quality=$(jq -er '."repository-quality"' <<< "$ROOTS")
-          test "$(ls -A "$quality/bin")" = markdown-prose
-          "$quality/bin/markdown-prose" --help
           "$(jq -er '.devspace' <<< "$ROOTS")/bin/devspace" --version
           "$(jq -er '."lan-mouse"' <<< "$ROOTS")/bin/lan-mouse" --version
           "$(jq -er '.audezeforlinux' <<< "$ROOTS")/bin/audezeforlinux" dashboard --help

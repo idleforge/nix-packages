@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 class ProductBoundaryTests(unittest.TestCase):
-    def test_only_quality_follows_consumer_nixpkgs(self):
+    def test_baseline_uses_its_own_nixpkgs(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory) / "repo"
             subprocess.run(["git", "init", "-q", root], check=True)
@@ -24,8 +24,8 @@ class ProductBoundaryTests(unittest.TestCase):
                   {{
                     inputs.nixpkgs.url = "path:{source}";
                     outputs = {{ self, nixpkgs }}: {{
-                      packages.linux.repository-quality.drvPath =
-                        "/nix/store/${{nixpkgs.id}}-quality.drv";
+                      packages.linux.example.drvPath =
+                        "/nix/store/${{nixpkgs.id}}-example.drv";
                     }};
                   }}
                 """)
@@ -39,7 +39,6 @@ class ProductBoundaryTests(unittest.TestCase):
             base = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
             commit("b")
             current = graph(root)
-            self.assertEqual(baseline_graph(root, Release("quality-v1.0.0", base)), current)
             self.assertNotEqual(baseline_graph(root, Release("v0.1.0", base)), current)
 
     def test_graph_tracks_declared_native_products(self):
@@ -50,12 +49,9 @@ class ProductBoundaryTests(unittest.TestCase):
                 check=True,
             )
             products = graph(root)
-            self.assertEqual(set(products), {"x86_64-linux", "aarch64-linux"})
+            self.assertEqual(set(products), {"x86_64-linux"})
             self.assertEqual(set(products["x86_64-linux"]), {
-                "repository-quality", "devspace", "lan-mouse", "audezeforlinux", "anki-connect-server",
-            })
-            self.assertEqual(set(products["aarch64-linux"]), {
-                "repository-quality",
+                "devspace", "lan-mouse", "audezeforlinux", "anki-connect-server",
             })
 
             def edit(path, transform):
@@ -78,8 +74,6 @@ class ProductBoundaryTests(unittest.TestCase):
                 self.assertEqual(edit(name, lambda text: text + "\n"), products, name)
 
             for name, transform, affected in (
-                ("nix/packages/repository-quality/markdown_prose.py", lambda text: text + "\n",
-                 {"repository-quality"}),
                 ("nix/packages/devspace.nix", lambda text: text.replace("1.1.1", "1.1.2"),
                  {"devspace"}),
                 ("nix/packages/lan-mouse/evdev-emulation.patch", lambda text: text + "\n",

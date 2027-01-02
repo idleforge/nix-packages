@@ -46,7 +46,7 @@
     {
       formatter = forAllSystems (system: nixpkgs.legacyPackages.${system}.nixfmt-rs);
 
-      packages = forAllSystems (
+      packages = lib.genAttrs [ "x86_64-linux" ] (
         system:
         let
           pkgs = import nixpkgs {
@@ -56,7 +56,7 @@
 
         in
         import ./nix/packages {
-          inherit lib pkgs inputs;
+          inherit pkgs inputs;
         }
       );
 
@@ -105,10 +105,9 @@
         in
         (import ./nix/checks {
           inherit pkgs;
-          repositoryQuality = self.packages.${system}.repository-quality;
           source = self;
         })
-        // lib.optionalAttrs (self.packages.${system} ? devspace) {
+        // lib.optionalAttrs (self.packages ? ${system}) {
           anki-connect-server = self.packages.${system}.anki-connect-server;
           devspace = self.packages.${system}.devspace.tests.runtime;
           lan-mouse = self.packages.${system}.lan-mouse.tests.runtime;

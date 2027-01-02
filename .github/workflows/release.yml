@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       bootstrap:
-        description: Exact main commit approved to bootstrap missing release channels
+        description: Exact main commit approved to bootstrap the package release
         type: string
       publish:
         description: Publish the planned release instead of a dry run
