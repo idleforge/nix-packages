@@ -1,14 +1,38 @@
 {
   description = "Nix Packages repository environment";
 
-  inputs.nixpkgs.url = "https://flakehub.com/f/DeterminateSystems/nixpkgs-weekly/=0.1.1143916";
+  inputs = {
+    nixpkgs.url = "https://flakehub.com/f/DeterminateSystems/nixpkgs-weekly/=0.1.1143916";
+    anki-connect-server = {
+      url = "github:glechic/anki-connect-server/0fd8f7ece19a617421583b1fbc871f4871257e0a";
+      flake = false;
+    };
+
+    pyproject-nix = {
+      url = "github:pyproject-nix/pyproject.nix";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+    uv2nix = {
+      url = "github:pyproject-nix/uv2nix";
+      inputs = {
+        pyproject-nix.follows = "pyproject-nix";
+        nixpkgs.follows = "nixpkgs";
+      };
+    };
+    pyproject-build-systems = {
+      url = "github:pyproject-nix/build-system-pkgs";
+      inputs = {
+        pyproject-nix.follows = "pyproject-nix";
+        uv2nix.follows = "uv2nix";
+        nixpkgs.follows = "nixpkgs";
+      };
+    };
+  };
 
   outputs =
-    {
+    inputs@{
       self,
-
       nixpkgs,
-
       ...
     }:
     let
@@ -27,12 +51,12 @@
         let
           pkgs = import nixpkgs {
             inherit system;
-            config.allowUnfree = false;
+            config.allowUnfreePredicate = pkg: lib.getName pkg == "anki-connect-server";
           };
 
         in
         import ./nix/packages {
-          inherit lib pkgs;
+          inherit lib pkgs inputs;
         }
       );
 
@@ -85,6 +109,7 @@
           source = self;
         })
         // lib.optionalAttrs (self.packages.${system} ? devspace) {
+          anki-connect-server = self.packages.${system}.anki-connect-server;
           devspace = self.packages.${system}.devspace.tests.runtime;
           lan-mouse = self.packages.${system}.lan-mouse.tests.runtime;
         }

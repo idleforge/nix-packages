@@ -52,7 +52,7 @@ class ProductBoundaryTests(unittest.TestCase):
             products = graph(root)
             self.assertEqual(set(products), {"x86_64-linux", "aarch64-linux"})
             self.assertEqual(set(products["x86_64-linux"]), {
-                "repository-quality", "devspace", "lan-mouse", "audezeforlinux",
+                "repository-quality", "devspace", "lan-mouse", "audezeforlinux", "anki-connect-server",
             })
             self.assertEqual(set(products["aarch64-linux"]), {
                 "repository-quality",
