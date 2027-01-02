@@ -1,6 +1,4 @@
-_commit: v0.3.22
+_commit: v0.3.24
 _src_path: https://github.com/idleforge/project-template.git
-beads_prefix: nixpkg
-beads_role: maintainer
 language: repository-neutral
 project_kind: package-collection
