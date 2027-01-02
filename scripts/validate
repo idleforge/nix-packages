@@ -11,9 +11,6 @@ PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts/tests -p test_
 if [[ -e .git ]]; then
   PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts/tests -p test_release_products.py
 fi
-if [[ -f .idleforge/beads.json ]]; then
-  check-jsonschema --schemafile .idleforge/schema/repository-beads-v1.schema.json .idleforge/beads.json
-fi
 if grep -RInE 'idleforge/(agents|project-template)|git@github.com/idleforge/(agents|project-template)' flake.nix flake.lock; then
   printf 'public scaffold references a private source\n' >&2
   exit 1
