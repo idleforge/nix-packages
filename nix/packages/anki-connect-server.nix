@@ -9,6 +9,13 @@
 let
   src = inputs.anki-connect-server.outPath;
   inherit (builtins.fromTOML (builtins.readFile (src + "/pyproject.toml"))) project;
+  hasLicense =
+    project ? license
+    || project ? license-files
+    || lib.any (lib.hasPrefix "License ::") (project.classifiers or [ ])
+    || lib.any (name: builtins.match "(licen[cs]e|copying|copyright).*" (lib.toLower name) != null) (
+      builtins.attrNames (builtins.readDir src)
+    );
   workspace = inputs.uv2nix.lib.workspace.loadWorkspace { workspaceRoot = src; };
   packages = (callPackage inputs.pyproject-nix.build.packages { python = python313; }).overrideScope (
     lib.composeManyExtensions [
@@ -24,12 +31,12 @@ let
   );
   env = packages.mkVirtualEnv "anki-connect-runtime" workspace.deps.default;
 in
+assert lib.assertMsg (!hasLicense) "Review the new upstream Anki Connect license before publishing";
 runCommand "anki-connect-server-${project.version}"
   {
     meta = {
       inherit (project) description;
       homepage = "https://github.com/glechic/anki-connect-server";
-      license = lib.licenses.unfree;
       mainProgram = project.name;
     };
   }

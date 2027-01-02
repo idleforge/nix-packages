@@ -51,7 +51,7 @@
         let
           pkgs = import nixpkgs {
             inherit system;
-            config.allowUnfreePredicate = pkg: lib.getName pkg == "anki-connect-server";
+            config.allowUnfree = false;
           };
 
         in
