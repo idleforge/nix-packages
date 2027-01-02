@@ -1,3 +1,0 @@
-create.require-description: true
-validation.on-create: error
-validation.on-close: error
