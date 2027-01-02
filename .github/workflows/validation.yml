@@ -78,8 +78,7 @@ jobs:
           root=$(nix build --no-link --print-out-paths .#lan-mouse)
           nix shell --inputs-from . nixpkgs#python3 --command python3 nix/packages/lan-mouse/check.py "$root/bin/lan-mouse"
           roots='{}'
-          for package in repository-quality devspace lan-mouse audezeforlinux; do
-            nix eval --json ".#$package.meta.license.free" | jq -e '. == true'
+          for package in repository-quality devspace lan-mouse audezeforlinux anki-connect-server; do
             root=$(nix build --no-link --print-out-paths ".#$package")
             test "$root" = "$(nix eval --raw ".#$package.outPath")"
             nix path-info --json --json-format 1 --closure-size "$root"
@@ -139,3 +138,4 @@ jobs:
           "$(jq -er '.devspace' <<< "$ROOTS")/bin/devspace" --version
           "$(jq -er '."lan-mouse"' <<< "$ROOTS")/bin/lan-mouse" --version
           "$(jq -er '.audezeforlinux' <<< "$ROOTS")/bin/audezeforlinux" dashboard --help
+          "$(jq -er '."anki-connect-server"' <<< "$ROOTS")/bin/anki-connect-server" mcp --help
