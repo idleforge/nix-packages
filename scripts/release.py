@@ -196,7 +196,8 @@ def plan_releases(root: Path, github: GitHub, bootstrap: str) -> list[Plan]:
     if baseline is None and not bootstrap:
         print(f"Explicit bootstrap approval required for {PACKAGES}0")
         return []
-    if baseline and (baseline.revision == head or graph(root) == baseline_graph(root, baseline)):
+    candidate = graph(root)
+    if baseline and (baseline.revision == head or candidate == baseline_graph(root, baseline)):
         return []
     plan = Plan(head, next_tag(baseline), baseline)
     print(f"Planned {plan.tag} at {head}")

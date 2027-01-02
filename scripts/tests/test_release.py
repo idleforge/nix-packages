@@ -101,6 +101,11 @@ class PlanningTests(unittest.TestCase):
         self.subprocess_run.assert_not_called()
         self.assertEqual(remote.writes, [])
 
+    def test_approved_bootstrap_rejects_invalid_package_graph(self):
+        self.graph.side_effect = release.ReleaseError("Invalid product identity")
+        with self.assertRaisesRegex(release.ReleaseError, "Invalid product identity"):
+            release.plan_releases(self.root, Remote(), B)
+
     def test_unpushed_candidate_is_rejected(self):
         with self.assertRaises(release.ReleaseError):
             release.plan_releases(self.root, Remote(main=C), B)
